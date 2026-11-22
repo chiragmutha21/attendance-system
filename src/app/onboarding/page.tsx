@@ -222,7 +222,7 @@ function OnboardingContent() {
       <main style={{ flex: 1, padding: "40px 24px", maxWidth: "580px", margin: "0 auto" }}>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginBottom: "24px" }}>
           <img
-            src="/presivox_logo.png"
+            src="/images/presivox-logo.png"
             alt="Presivox"
             style={{ width: "190px", height: "auto", display: "block", marginBottom: "6px" }}
           />
@@ -390,57 +390,90 @@ function OnboardingContent() {
 
               {/* Company Setup Configuration */}
               <div style={{
-                background: "rgba(139, 92, 246, 0.06)",
-                border: "1px solid rgba(139, 92, 246, 0.2)",
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
                 borderRadius: "12px",
                 padding: "18px",
                 display: "grid",
                 gap: "14px",
                 margin: "8px 0",
               }}>
-                <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "#fff", display: "flex", alignItems: "center", gap: "8px" }}>
+                <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "#0f172a", display: "flex", alignItems: "center", gap: "8px" }}>
                   <Sparkles size={16} color="var(--color-primary)" />
                   Attendance Verification Configuration
                 </div>
 
-                {/* Inherited Verification Mode from Payment */}
-                <div style={{
-                  background: "rgba(255, 255, 255, 0.04)",
-                  border: "1px solid var(--border-light)",
-                  borderRadius: "8px",
-                  padding: "12px 14px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  flexWrap: "wrap",
-                  gap: "8px",
-                }}>
-                  <div>
-                    <div style={{ fontSize: "0.78rem", color: "var(--text-muted)", marginBottom: "2px" }}>
-                      Selected Attendance Mode (From Plan Payment)
-                    </div>
-                    <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "#fff", display: "flex", alignItems: "center", gap: "6px" }}>
-                      <ShieldCheck size={16} color="var(--color-success)" />
-                      {attendanceMode === "without_photo"
-                        ? "⚡ Without Photo (Fast 1-Tap QR & Mobile Number)"
-                        : "📸 With Photo (AI Face Verification & Selfie)"}
-                    </div>
+                {/* Verification Mode Selector */}
+                <div>
+                  <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 700, color: "#334155", marginBottom: "8px" }}>
+                    Attendance Verification Mode
+                  </label>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                    <label style={{
+                      border: `2px solid ${attendanceMode === "with_photo" ? "var(--color-primary)" : "#cbd5e1"}`,
+                      backgroundColor: attendanceMode === "with_photo" ? "rgba(37, 99, 235, 0.05)" : "#ffffff",
+                      borderRadius: "10px",
+                      padding: "12px",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "8px",
+                      boxShadow: attendanceMode === "with_photo" ? "0 2px 8px rgba(37, 99, 235, 0.12)" : "none",
+                      transition: "all 0.2s ease",
+                    }}>
+                      <input
+                        type="radio"
+                        name="onboardingAttendanceMode"
+                        value="with_photo"
+                        checked={attendanceMode === "with_photo"}
+                        onChange={() => setAttendanceMode("with_photo")}
+                        style={{ marginTop: "3px" }}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: "0.86rem", color: attendanceMode === "with_photo" ? "var(--color-primary)" : "#0f172a" }}>
+                          📸 With Photo
+                        </div>
+                        <p style={{ fontSize: "0.74rem", color: "#64748b", marginTop: "2px", lineHeight: "1.3", margin: 0 }}>
+                          AI Face Verification & live selfie capture
+                        </p>
+                      </div>
+                    </label>
+
+                    <label style={{
+                      border: `2px solid ${attendanceMode === "without_photo" ? "var(--color-primary)" : "#cbd5e1"}`,
+                      backgroundColor: attendanceMode === "without_photo" ? "rgba(37, 99, 235, 0.05)" : "#ffffff",
+                      borderRadius: "10px",
+                      padding: "12px",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "8px",
+                      boxShadow: attendanceMode === "without_photo" ? "0 2px 8px rgba(37, 99, 235, 0.12)" : "none",
+                      transition: "all 0.2s ease",
+                    }}>
+                      <input
+                        type="radio"
+                        name="onboardingAttendanceMode"
+                        value="without_photo"
+                        checked={attendanceMode === "without_photo"}
+                        onChange={() => setAttendanceMode("without_photo")}
+                        style={{ marginTop: "3px" }}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: "0.86rem", color: attendanceMode === "without_photo" ? "var(--color-primary)" : "#0f172a" }}>
+                          ⚡ Without Photo
+                        </div>
+                        <p style={{ fontSize: "0.74rem", color: "#64748b", marginTop: "2px", lineHeight: "1.3", margin: 0 }}>
+                          Fast 1-Tap QR & mobile number verification
+                        </p>
+                      </div>
+                    </label>
                   </div>
-                  <span style={{
-                    fontSize: "0.72rem",
-                    padding: "3px 8px",
-                    borderRadius: "6px",
-                    background: "rgba(16, 185, 129, 0.12)",
-                    color: "var(--color-success)",
-                    fontWeight: 600,
-                  }}>
-                    Active from Payment
-                  </span>
                 </div>
 
                 {/* Question 1: GPS Enforcement */}
                 <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>Office Geofence Enforcement</label>
+                  <label className={styles.formLabel} style={{ color: "#334155", fontWeight: 700 }}>Office Geofence Enforcement</label>
                   <select
                     className="form-input"
                     value={geofenceMode}
@@ -453,7 +486,7 @@ function OnboardingContent() {
 
                 {/* Question 2: Shift Hours */}
                 <div className={styles.formGroup}>
-                  <label className={styles.formLabel}>Daily Standard Shift Hours</label>
+                  <label className={styles.formLabel} style={{ color: "#334155", fontWeight: 700 }}>Daily Standard Shift Hours</label>
                   <select
                     className="form-input"
                     value={shiftStandard}
