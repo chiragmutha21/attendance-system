@@ -120,7 +120,7 @@ export async function getAllPlanRequestsAsync(): Promise<PlanRequestItem[]> {
           adminEmail: comp.adminEmail,
           adminPhone: comp.adminPhone || "N/A",
           address: comp.address || "",
-          attendanceMode: isPlanA ? "without_photo" : "with_photo",
+          attendanceMode: (comp as any).attendanceMode || ((comp.subscription || "").toLowerCase().includes("without_photo") ? "without_photo" : "with_photo"),
           status: "approved",
           generatedPassword: "Smart@123456",
           createdAt: comp.createdAt ? comp.createdAt.toISOString() : new Date().toISOString(),
@@ -295,10 +295,7 @@ export async function createPlanRequest(params: {
   const plan = PRICING_PLANS[params.planId] || PRICING_PLANS["plan-a"];
   const id = `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-  let attendanceMode = params.attendanceMode || "with_photo";
-  if (plan.id === "plan-a") {
-    attendanceMode = "without_photo";
-  }
+  const attendanceMode = params.attendanceMode || "with_photo";
 
   const newItem: PlanRequestItem = {
     id,

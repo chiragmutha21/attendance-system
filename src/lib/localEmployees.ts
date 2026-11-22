@@ -14,46 +14,70 @@ export interface LocalEmployee {
   createdAt: string;
 }
 
-const STORAGE_FILE = path.join(process.cwd(), "scratch", "local-employees.json");
+const PRIMARY_DATA_DIR = path.join(process.cwd(), "data");
+const STORAGE_FILE = path.join(PRIMARY_DATA_DIR, "local-employees.json");
+const SCRATCH_STORAGE_FILE = path.join(process.cwd(), "scratch", "local-employees.json");
 
 function ensureFile() {
-  const dir = path.dirname(STORAGE_FILE);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  if (!fs.existsSync(PRIMARY_DATA_DIR)) {
+    fs.mkdirSync(PRIMARY_DATA_DIR, { recursive: true });
+  }
+  const scratchDir = path.dirname(SCRATCH_STORAGE_FILE);
+  if (!fs.existsSync(scratchDir)) {
+    fs.mkdirSync(scratchDir, { recursive: true });
+  }
+
   if (!fs.existsSync(STORAGE_FILE)) {
-    const defaultEmployees: LocalEmployee[] = [
-      {
-        id: "emp-demo-1",
-        employeeId: "EMP-101",
-        fullName: "Rahul Sharma",
-        mobileNumber: "+919876543210",
-        department: "Engineering",
-        role: "Software Developer",
-        status: "active",
-        registeredFaceImage: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='white'/></svg>",
-        companyId: "00000000-0000-0000-0000-000000000000",
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: "emp-demo-2",
-        employeeId: "EMP-104",
-        fullName: "Priya Verma",
-        mobileNumber: "+919876543211",
-        department: "Operations",
-        role: "Operations Lead",
-        status: "active",
-        registeredFaceImage: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='white'/></svg>",
-        companyId: "00000000-0000-0000-0000-000000000000",
-        createdAt: new Date().toISOString(),
-      },
-    ];
-    fs.writeFileSync(STORAGE_FILE, JSON.stringify(defaultEmployees, null, 2), "utf-8");
+    if (fs.existsSync(SCRATCH_STORAGE_FILE)) {
+      try {
+        fs.copyFileSync(SCRATCH_STORAGE_FILE, STORAGE_FILE);
+      } catch {
+        fs.writeFileSync(STORAGE_FILE, JSON.stringify([]), "utf-8");
+      }
+    } else {
+      const defaultEmployees: LocalEmployee[] = [
+        {
+          id: "emp-demo-1",
+          employeeId: "EMP-101",
+          fullName: "Rahul Sharma",
+          mobileNumber: "+919876543210",
+          department: "Engineering",
+          role: "Software Developer",
+          status: "active",
+          registeredFaceImage: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='white'/></svg>",
+          companyId: "00000000-0000-0000-0000-000000000000",
+          createdAt: new Date().toISOString(),
+        },
+        {
+          id: "emp-demo-2",
+          employeeId: "EMP-104",
+          fullName: "Priya Verma",
+          mobileNumber: "+919876543211",
+          department: "Operations",
+          role: "Operations Lead",
+          status: "active",
+          registeredFaceImage: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='white'/></svg>",
+          companyId: "00000000-0000-0000-0000-000000000000",
+          createdAt: new Date().toISOString(),
+        },
+      ];
+      fs.writeFileSync(STORAGE_FILE, JSON.stringify(defaultEmployees, null, 2), "utf-8");
+      try {
+        fs.writeFileSync(SCRATCH_STORAGE_FILE, JSON.stringify(defaultEmployees, null, 2), "utf-8");
+      } catch {}
+    }
   }
 }
 
 export function getLocalEmployees(companyId?: string): LocalEmployee[] {
   try {
     ensureFile();
-    const data = fs.readFileSync(STORAGE_FILE, "utf-8");
+    let data = "[]";
+    if (fs.existsSync(STORAGE_FILE)) {
+      data = fs.readFileSync(STORAGE_FILE, "utf-8");
+    } else if (fs.existsSync(SCRATCH_STORAGE_FILE)) {
+      data = fs.readFileSync(SCRATCH_STORAGE_FILE, "utf-8");
+    }
     const employees: LocalEmployee[] = JSON.parse(data);
     if (companyId) {
       return employees.filter((e) => e.companyId === companyId);
@@ -67,7 +91,11 @@ export function getLocalEmployees(companyId?: string): LocalEmployee[] {
 export function saveLocalEmployees(employees: LocalEmployee[]) {
   try {
     ensureFile();
-    fs.writeFileSync(STORAGE_FILE, JSON.stringify(employees, null, 2), "utf-8");
+    const jsonStr = JSON.stringify(employees, null, 2);
+    fs.writeFileSync(STORAGE_FILE, jsonStr, "utf-8");
+    try {
+      fs.writeFileSync(SCRATCH_STORAGE_FILE, jsonStr, "utf-8");
+    } catch {}
   } catch (err) {
     console.error("Error saving local employees:", err);
   }

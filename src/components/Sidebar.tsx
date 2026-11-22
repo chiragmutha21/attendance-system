@@ -7,7 +7,7 @@ import {
   Users, MapPin, CheckCircle, XCircle,
   Sparkles, CalendarDays, Gift, Menu, X,
   ShieldCheck, Building2, KeyRound, Image,
-  QrCode, Clock, CreditCard
+  QrCode, Clock, CreditCard, User, LogOut
 } from "lucide-react";
 import styles from "../app/admin/admin.module.css";
 import { getSupabaseBrowserClient } from "@/lib/supabaseClient";
@@ -19,7 +19,7 @@ interface Company {
 }
 
 interface SidebarProps {
-  activeKey: "dashboard" | "checkin" | "checkout" | "attendance" | "employees" | "sandbox" | "festivals" | "superadmin" | "company-admin" | "credentials" | "branches" | "company-logos" | "qr" | "timesheet" | "plan-requests";
+  activeKey: "dashboard" | "checkin" | "checkout" | "attendance" | "employees" | "sandbox" | "festivals" | "superadmin" | "company-admin" | "credentials" | "branches" | "company-logos" | "qr" | "timesheet" | "plan-requests" | "profile";
   onCompanyChange?: (companyId: string) => void;
   isSuperAdmin?: boolean;
 }
@@ -121,8 +121,25 @@ export default function Sidebar({ activeKey, onCompanyChange, isSuperAdmin }: Si
 
   const closeMobile = () => setMobileOpen(false);
 
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      const supabase = getSupabaseBrowserClient();
+      await supabase.auth.signOut().catch(() => {});
+    } catch (err) {
+      console.warn("Logout error:", err);
+    } finally {
+      if (typeof window !== "undefined") {
+        localStorage.clear();
+        sessionStorage.clear();
+        window.location.href = "/login";
+      }
+    }
+  };
+
   const adminLinks = [
     { key: "dashboard", href: "/admin", icon: <MapPin size={18} />, label: "Dashboard" },
+    { key: "profile", href: "/admin/profile", icon: <User size={18} />, label: "My Profile" },
     { key: "qr", href: "/admin/qr", icon: <QrCode size={18} />, label: "Direct QR Station" },
     { key: "timesheet", href: "/admin/timesheet", icon: <Clock size={18} />, label: "Timesheet & Hours" },
     { key: "branches", href: "/admin/branches", icon: <Building2 size={18} />, label: "Branches" },
@@ -269,6 +286,31 @@ export default function Sidebar({ activeKey, onCompanyChange, isSuperAdmin }: Si
               {link.icon} {link.label}
             </Link>
           ))}
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className={styles.navLink}
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              gap: "10px",
+              background: "transparent",
+              border: "none",
+              color: "#ef4444",
+              cursor: "pointer",
+              padding: "10px 14px",
+              borderRadius: "8px",
+              fontSize: "0.9rem",
+              fontWeight: 600,
+              textAlign: "left",
+              marginTop: "8px",
+            }}
+          >
+            <LogOut size={18} color="#ef4444" />
+            <span>Logout</span>
+          </button>
         </nav>
         {isSuperAdmin && (
           <div className={styles.sidebarFooter}>

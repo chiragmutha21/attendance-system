@@ -15,59 +15,114 @@ export async function GET(request: Request) {
     const startDateStr = searchParams.get("startDate");
     const endDateStr = searchParams.get("endDate");
 
-    // Construct Prisma where filter
-    const where: any = { companyId };
+    const isCompanyUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(companyId);
 
-    // 1. Search filter: Match employeeName or employeeId
+    // Fetch records from DB if UUID
+    let dbRecords: any[] = [];
+    if (isCompanyUuid) {
+      try {
+        const where: any = { companyId };
+        if (status && status !== "all") where.status = status;
+        if (employeeId && employeeId !== "all") where.employeeId = employeeId;
+        if (branchId && branchId !== "all") {
+          const isBranchUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(branchId);
+          if (isBranchUuid) where.branchId = branchId;
+          else where.branchName = branchId;
+        }
+
+        dbRecords = await db.attendanceRecord.findMany({
+          where,
+          orderBy: { checkInTime: "asc" },
+        });
+      } catch (dbErr: any) {
+        console.warn("DB attendanceRecord lookup warning:", dbErr.message);
+      }
+    }
+
+    // Also fetch records from local store
+    const { getLocalRecords } = await import("@/lib/localRecords");
+    const localRecords = getLocalRecords(companyId);
+
+    // Merge DB records and local records
+    const recordMap = new Map<string, any>();
+    for (const r of dbRecords) {
+      recordMap.set(r.id, r);
+    }
+    for (const r of localRecords) {
+      if (!recordMap.has(r.id)) {
+        recordMap.set(r.id, r);
+      }
+    }
+
+    let records = Array.from(recordMap.values());
+
+    // Apply filters across combined records
     if (search) {
-      where.OR = [
-        { employeeName: { contains: search } },
-        { employeeId: { contains: search } },
-      ];
+      const q = search.toLowerCase().trim();
+      records = records.filter(
+        (r: any) =>
+          (r.employeeName || "").toLowerCase().includes(q) ||
+          (r.employeeId || "").toLowerCase().includes(q)
+      );
     }
 
-    // 2. Status filter
     if (status && status !== "all") {
-      where.status = status;
+      records = records.filter((r: any) => r.status === status);
     }
 
-    // 3. Employee filter
     if (employeeId && employeeId !== "all") {
-      where.employeeId = employeeId;
+      records = records.filter((r: any) => r.employeeId === employeeId);
     }
 
-    // 4. Branch filter
     if (branchId && branchId !== "all") {
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(branchId);
-      if (isUuid) {
-        where.branchId = branchId;
-      } else {
-        where.branchName = branchId;
-      }
+      records = records.filter(
+        (r: any) => r.branchId === branchId || r.branchName === branchId
+      );
     }
 
-    // 5. Date range filter
+    // Precise local timezone date filtering
     if (startDateStr || endDateStr) {
-      where.checkInTime = {};
-      if (startDateStr) {
-        where.checkInTime.gte = new Date(`${startDateStr}T00:00:00.000Z`);
-      }
-      if (endDateStr) {
-        where.checkInTime.lte = new Date(`${endDateStr}T23:59:59.999Z`);
-      }
+      records = records.filter((r: any) => {
+        const targetDate = r.checkInTime || r.checkoutTime;
+        if (!targetDate) return true;
+        const dStr = new Intl.DateTimeFormat("en-CA", {
+          timeZone: r.timezone || "Asia/Kolkata",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date(targetDate));
+
+        if (startDateStr && dStr < startDateStr) return false;
+        if (endDateStr && dStr > endDateStr) return false;
+        return true;
+      });
     }
 
-    // Fetch records (order by checkInTime asc for chronological pairing)
-    const records = await db.attendanceRecord.findMany({
-      where,
-      orderBy: { checkInTime: "asc" },
+    // Sort chronologically ascending for pairing
+    records.sort((a: any, b: any) => {
+      const timeA = new Date(a.checkInTime || a.checkoutTime).getTime();
+      const timeB = new Date(b.checkInTime || b.checkoutTime).getTime();
+      return timeA - timeB;
     });
 
     // Fetch company branches to map branch names accurately
-    const companyBranches = await db.branch.findMany({
-      where: { companyId },
-      select: { id: true, name: true, isMainOffice: true },
-    });
+    let companyBranches: any[] = [];
+    if (isCompanyUuid) {
+      try {
+        companyBranches = await db.branch.findMany({
+          where: { companyId },
+          select: { id: true, name: true, isMainOffice: true },
+        });
+      } catch {}
+    }
+
+    const { getLocalBranches } = await import("@/lib/planRequests");
+    const localBranches = getLocalBranches(companyId);
+    for (const lb of localBranches) {
+      if (!companyBranches.some((b) => b.id === lb.id)) {
+        companyBranches.push(lb);
+      }
+    }
     const branchMap = new Map(companyBranches.map((b) => [b.id, b.name]));
     const mainBranch = companyBranches.find((b) => b.isMainOffice) || companyBranches[0];
     const defaultBranchName = mainBranch?.name || "Main Office";
@@ -232,9 +287,16 @@ export async function GET(request: Request) {
     });
 
     // Fetch company festivals to check for holiday check-ins
-    const companyFestivals = await db.festival.findMany({
-      where: { companyId },
-    });
+    let companyFestivals: any[] = [];
+    if (isCompanyUuid) {
+      try {
+        companyFestivals = await db.festival.findMany({
+          where: { companyId },
+        });
+      } catch (festErr: any) {
+        console.warn("Could not query DB festivals:", festErr.message);
+      }
+    }
 
     const festivalMap = new Map(companyFestivals.map(f => [f.date, f.name]));
 

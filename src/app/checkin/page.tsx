@@ -283,6 +283,9 @@ function CheckInContent() {
   };
 
   const initCamera = async () => {
+    if (attendanceMode === "without_photo") {
+      return;
+    }
     setCameraError(null);
     try {
       stopCamera();
@@ -532,7 +535,7 @@ function CheckInContent() {
               if (registeredDetection) {
                 const distVal = faceapi.euclideanDistance(selfieDetection.descriptor, registeredDetection.descriptor);
                 distance = distVal;
-                const success = distVal <= 0.50;
+                const success = distVal <= 0.60;
                 if (!success) {
                   setSuccessData({
                     success: false,
@@ -647,7 +650,8 @@ function CheckInContent() {
           setPhoneError(null);
           setPhoneVerifying(true);
           try {
-            const companyIdParam = company ? `&companyId=${encodeURIComponent(company.id)}` : "";
+            const activeCompanyId = queryCompanyId || company?.id || "";
+            const companyIdParam = activeCompanyId ? `&companyId=${encodeURIComponent(activeCompanyId)}` : "";
             const res = await fetch(`/api/attendance/fixed/verify-phone?phone=${encodeURIComponent(phoneParam)}${companyIdParam}`);
             const data = await res.json();
 
@@ -936,7 +940,7 @@ function CheckInContent() {
               height: "52px",
               borderRadius: "50%",
               background: "rgba(16, 185, 129, 0.2)",
-              color: "#10b981",
+              color: "#059669",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -944,10 +948,10 @@ function CheckInContent() {
             }}>
               <CheckCircle size={26} />
             </div>
-            <h3 style={{ color: "#ffffff", fontSize: "16px", fontWeight: 600, marginBottom: "6px" }}>
+            <h3 style={{ color: "#064e3b", fontSize: "16px", fontWeight: 700, marginBottom: "6px" }}>
               Quick 1-Tap Attendance Mode
             </h3>
-            <p style={{ color: "rgba(255, 255, 255, 0.7)", fontSize: "13px", margin: 0, lineHeight: "1.5" }}>
+            <p style={{ color: "#065f46", fontSize: "13px", fontWeight: 500, margin: 0, lineHeight: "1.5" }}>
               Selfie capture is disabled for your company. Verify your GPS coordinates below and click Submit.
             </p>
           </div>

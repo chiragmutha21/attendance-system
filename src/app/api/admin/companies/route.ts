@@ -33,9 +33,7 @@ export async function GET(request: Request) {
         localComp?.attendanceMode ||
         planReq?.attendanceMode ||
         c.attendanceMode ||
-        ((c.subscription || "").toLowerCase().includes("without") ||
-        (c.subscription || "").toLowerCase().includes("plan a") ||
-        (c.subscription || "").toLowerCase().includes("plan-a")
+        ((c.subscription || "").toLowerCase().includes("without_photo")
           ? "without_photo"
           : "with_photo");
 

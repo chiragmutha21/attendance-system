@@ -247,76 +247,77 @@ export async function uploadCompanyLogo(
     }
   }
 
-  const isMock = process.env.MOCK_MODE === "true";
-
-  if (isMock) {
-    const { writeFile, mkdir } = await import("fs/promises");
-    const { join } = await import("path");
-    const { existsSync } = await import("fs");
-
-    const base64Data = base64Image.replace(/^data:image\/\w+;base64,/, "");
-    const buffer = Buffer.from(base64Data, "base64");
-    const localFileName = `logo_${Date.now()}.png`;
-
-    const companyDir = join(process.cwd(), "public", "uploads", "company-logos", folderName);
-    if (!existsSync(companyDir)) {
-      await mkdir(companyDir, { recursive: true });
-    }
-
-    const filePath = join(companyDir, localFileName);
-    await writeFile(filePath, buffer);
-
-    const localUrl = `/uploads/company-logos/${folderName}/${localFileName}`;
-    console.log(`[MOCK MODE] Saved company logo locally: ${localUrl}`);
-    return localUrl;
-  } else {
-    const { createClient } = await import("@supabase/supabase-js");
-    const base64Data = base64Image.replace(/^data:image\/\w+;base64,/, "");
-    const buffer = Buffer.from(base64Data, "base64");
-    const supaFileName = `logo_${Date.now()}.png`;
-
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-    const supabaseKey =
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-      "";
-
-    if (!supabaseUrl || !supabaseKey) {
-      throw new Error("No storage provider credentials configured (Cloudinary or Supabase).");
-    }
-
-    const supabase = createClient(supabaseUrl, supabaseKey);
-    const bucketName = "company-logos";
-    const filePath = `${folderName}/${supaFileName}`;
-
+  // 2. Supabase Storage upload (Secondary)
+  if (process.env.MOCK_MODE !== "true") {
     try {
-      const { data: buckets } = await supabase.storage.listBuckets();
-      const exists = buckets?.some((b) => b.name === bucketName);
-      if (!exists) {
-        await supabase.storage.createBucket(bucketName, { public: true });
+      const { createClient } = await import("@supabase/supabase-js");
+      const base64Data = base64Image.replace(/^data:image\/\w+;base64,/, "");
+      const buffer = Buffer.from(base64Data, "base64");
+      const supaFileName = `logo_${Date.now()}.png`;
+
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+      const supabaseKey =
+        process.env.SUPABASE_SERVICE_ROLE_KEY ||
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+        "";
+
+      if (supabaseUrl && supabaseKey) {
+        const supabase = createClient(supabaseUrl, supabaseKey);
+        const bucketName = "company-logos";
+        const filePath = `${folderName}/${supaFileName}`;
+
+        try {
+          const { data: buckets } = await supabase.storage.listBuckets();
+          const exists = buckets?.some((b) => b.name === bucketName);
+          if (!exists) {
+            await supabase.storage.createBucket(bucketName, { public: true });
+          }
+        } catch (e) {
+          console.error("Error checking/creating bucket:", e);
+        }
+
+        const { error } = await supabase.storage
+          .from(bucketName)
+          .upload(filePath, buffer, {
+            contentType: "image/png",
+            upsert: true,
+          });
+
+        if (!error) {
+          const { data: publicUrlData } = supabase.storage
+            .from(bucketName)
+            .getPublicUrl(filePath);
+
+          const publicUrl = publicUrlData.publicUrl;
+          console.log(`[SUPABASE] Company logo uploaded to company-logos bucket: ${publicUrl}`);
+          return publicUrl;
+        } else {
+          console.error("Supabase Storage upload error details:", error);
+        }
       }
-    } catch (e) {
-      console.error("Error checking/creating bucket:", e);
+    } catch (supaErr: any) {
+      console.error("[SUPABASE] Upload error for company logo:", supaErr);
     }
-
-    const { error } = await supabase.storage
-      .from(bucketName)
-      .upload(filePath, buffer, {
-        contentType: "image/png",
-        upsert: true,
-      });
-
-    if (error) {
-      console.error("Supabase Storage upload error details:", error);
-      throw new Error(`Failed to upload company logo: ${error.message}`);
-    }
-
-    const { data: publicUrlData } = supabase.storage
-      .from(bucketName)
-      .getPublicUrl(filePath);
-
-    const publicUrl = publicUrlData.publicUrl;
-    console.log(`[SUPABASE] Company logo uploaded to company-logos bucket: ${publicUrl}`);
-    return publicUrl;
   }
+
+  // 3. Local filesystem storage (Guaranteed Fallback)
+  const { writeFile, mkdir } = await import("fs/promises");
+  const { join } = await import("path");
+  const { existsSync } = await import("fs");
+
+  const base64Data = base64Image.replace(/^data:image\/\w+;base64,/, "");
+  const buffer = Buffer.from(base64Data, "base64");
+  const localFileName = `logo_${Date.now()}.png`;
+
+  const companyDir = join(process.cwd(), "public", "uploads", "company-logos", folderName);
+  if (!existsSync(companyDir)) {
+    await mkdir(companyDir, { recursive: true });
+  }
+
+  const filePath = join(companyDir, localFileName);
+  await writeFile(filePath, buffer);
+
+  const localUrl = `/uploads/company-logos/${folderName}/${localFileName}`;
+  console.log(`[STORAGE FALLBACK] Saved company logo locally: ${localUrl}`);
+  return localUrl;
 }

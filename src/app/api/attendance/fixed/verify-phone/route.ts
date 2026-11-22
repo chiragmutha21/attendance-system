@@ -41,29 +41,74 @@ export async function GET(request: Request) {
     const last10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
     const cleanPhoneWith91 = "+91" + last10;
 
-    // Lookup active employee by mobile number across multiple common phone formats
+    // Lookup active employee by mobile number scoped to the requested company
     let employee: any = null;
-    try {
-      employee = await db.employee.findFirst({
-        where: {
-          status: "active",
-          ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}),
-          OR: [
-            { mobileNumber: cleanPhoneWith91 },
-            { mobileNumber: last10 },
-            { mobileNumber: `0${last10}` },
-            { mobileNumber: phone.trim() },
-            { mobileNumber: `+${digitsOnly}` },
-          ],
-        },
-      });
-    } catch (dbErr: any) {
-      console.warn("Database lookup encountered an issue:", dbErr?.message);
+
+    // 1. First check local employees store for the exact target company
+    if (rawCompanyId) {
+      const localScoped = findLocalEmployeeByPhone(phone, rawCompanyId.trim());
+      if (localScoped && localScoped.status === "active") {
+        employee = localScoped;
+      }
+    }
+    if (!employee && resolvedCompanyId) {
+      const localScopedUuid = findLocalEmployeeByPhone(phone, resolvedCompanyId);
+      if (localScopedUuid && localScopedUuid.status === "active") {
+        employee = localScopedUuid;
+      }
     }
 
-    // Fallback to local storage if not found in DB
+    // 2. If not found in local store, query DB scoped to resolved company
+    if (!employee && resolvedCompanyId) {
+      try {
+        employee = await db.employee.findFirst({
+          where: {
+            status: "active",
+            companyId: resolvedCompanyId,
+            OR: [
+              { mobileNumber: cleanPhoneWith91 },
+              { mobileNumber: last10 },
+              { mobileNumber: `0${last10}` },
+              { mobileNumber: phone.trim() },
+              { mobileNumber: `+${digitsOnly}` },
+            ],
+          },
+        });
+      } catch (dbErr: any) {
+        console.warn("Database lookup encountered an issue:", dbErr?.message);
+      }
+    }
+
+    // 3. If still not found and no specific company was requested (or not found in specified company)
+    if (!employee && !rawCompanyId) {
+      try {
+        employee = await db.employee.findFirst({
+          where: {
+            status: "active",
+            OR: [
+              { mobileNumber: cleanPhoneWith91 },
+              { mobileNumber: last10 },
+              { mobileNumber: `0${last10}` },
+              { mobileNumber: phone.trim() },
+              { mobileNumber: `+${digitsOnly}` },
+            ],
+          },
+        });
+      } catch (dbErr: any) {
+        console.warn("Database fallback lookup encountered an issue:", dbErr?.message);
+      }
+
+      if (!employee) {
+        const localEmp = findLocalEmployeeByPhone(phone);
+        if (localEmp && localEmp.status === "active") {
+          employee = localEmp;
+        }
+      }
+    }
+
+    // 4. Last resort: check local employees store without company filter if employee not found yet
     if (!employee) {
-      const localEmp = findLocalEmployeeByPhone(phone, resolvedCompanyId);
+      const localEmp = findLocalEmployeeByPhone(phone);
       if (localEmp && localEmp.status === "active") {
         employee = localEmp;
       }
@@ -93,11 +138,11 @@ export async function GET(request: Request) {
 
       if (
         mode === "without_photo" ||
-        sub.includes("plan a") ||
-        sub.includes("plan-a") ||
-        sub.includes("without")
+        sub.includes("without_photo")
       ) {
         attendanceMode = "without_photo";
+      } else {
+        attendanceMode = mode || "with_photo";
       }
     } catch (e) {
       // Fallback

@@ -21,9 +21,28 @@ export async function POST(request: Request) {
     }
 
     // 2. Get Employee details
-    const employee = await db.employee.findUnique({
-      where: { companyId_employeeId: { companyId, employeeId } },
-    });
+    const isCompanyUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(companyId);
+    let employee: any = null;
+
+    if (isCompanyUuid) {
+      try {
+        employee = await db.employee.findUnique({
+          where: { companyId_employeeId: { companyId, employeeId } },
+        });
+      } catch (err) {
+        console.warn("DB employee lookup warning:", err);
+      }
+    }
+
+    if (!employee) {
+      const { getLocalEmployees } = await import("@/lib/localEmployees");
+      const localList = getLocalEmployees(companyId);
+      employee = localList.find((e) => e.employeeId === employeeId);
+      if (!employee) {
+        const allLocal = getLocalEmployees();
+        employee = allLocal.find((e) => e.employeeId === employeeId);
+      }
+    }
 
     if (!employee || employee.status !== "active") {
       return NextResponse.json({ error: "Employee is inactive or not found." }, { status: 403 });
@@ -31,7 +50,6 @@ export async function POST(request: Request) {
 
     // 3. Fetch assigned branches and calculate nearest branch distance
     const assignedBranchIds = employee.assignedBranchIds || [];
-    const isCompanyUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(companyId);
 
     let targetBranches: any[] = [];
     if (isCompanyUuid) {
@@ -128,15 +146,28 @@ export async function POST(request: Request) {
     }
 
     // 5.5 Validate session constraints (prevent double check-in, checkout without check-in, etc.)
-    const lastRecord = await db.attendanceRecord.findFirst({
-      where: {
-        employeeId: employee.employeeId,
-        companyId: companyId,
-      },
-      orderBy: {
-        checkInTime: "desc",
-      },
-    });
+    const { addLocalRecord, findLocalLastRecord } = await import("@/lib/localRecords");
+    let lastRecord: any = null;
+
+    if (isCompanyUuid) {
+      try {
+        lastRecord = await db.attendanceRecord.findFirst({
+          where: {
+            employeeId: employee.employeeId,
+            companyId: companyId,
+          },
+          orderBy: {
+            checkInTime: "desc",
+          },
+        });
+      } catch (err) {
+        console.warn("DB lastRecord lookup warning:", err);
+      }
+    }
+
+    if (!lastRecord) {
+      lastRecord = findLocalLastRecord(employee.employeeId, companyId);
+    }
 
     const tz = timezone || "Asia/Kolkata";
     const now = new Date();
@@ -164,25 +195,44 @@ export async function POST(request: Request) {
     }
 
     // 6. Log Attendance Record
-    const record = await db.attendanceRecord.create({
-      data: {
-        employeeId: employee.employeeId,
-        companyId: companyId,
-        employeeName: employee.fullName,
-        selfieUrl: selfieUrl,
-        latitude: latitude,
-        longitude: longitude,
-        accuracy: accuracy || 0,
-        distanceFromOffice: minDistance,
-        status: isWithinRadius ? "present" : "outside",
-        type: type,
-        timezone: timezone || "Asia/Kolkata",
-        deviceInfo: deviceInfo || "Unknown Device",
-        branchId: nearestBranch.id,
-        branchName: nearestBranch.name,
-        distanceFromBranch: minDistance,
-      },
-    });
+    let record: any = null;
+    const recordPayload = {
+      employeeId: employee.employeeId,
+      companyId: companyId,
+      employeeName: employee.fullName,
+      selfieUrl: selfieUrl,
+      latitude: latitude,
+      longitude: longitude,
+      accuracy: accuracy || 0,
+      distanceFromOffice: minDistance,
+      status: isWithinRadius ? "present" : "outside",
+      type: type as "check-in" | "check-out",
+      timezone: timezone || "Asia/Kolkata",
+      deviceInfo: deviceInfo || "Unknown Device",
+      branchId: nearestBranch.id,
+      branchName: nearestBranch.name,
+      distanceFromBranch: minDistance,
+    };
+
+    if (isCompanyUuid) {
+      try {
+        record = await db.attendanceRecord.create({
+          data: recordPayload,
+        });
+      } catch (dbErr: any) {
+        console.warn("DB attendanceRecord create warning (saving to local store):", dbErr.message);
+      }
+    }
+
+    // Always mirror to local records store so it is immediately accessible
+    const localSaved = addLocalRecord(
+      record
+        ? { ...recordPayload, id: record.id, checkInTime: typeof record.checkInTime === "string" ? record.checkInTime : record.checkInTime.toISOString() }
+        : recordPayload
+    );
+    if (!record) {
+      record = localSaved;
+    }
 
     console.log(`Attendance (${type}) successfully logged for ${employee.fullName}. Record ID: ${record.id}`);
 

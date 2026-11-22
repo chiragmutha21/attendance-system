@@ -161,3 +161,94 @@ export async function GET(request: Request) {
     });
   }
 }
+
+export async function PUT(request: Request) {
+  try {
+    const body = await request.json();
+    const { companyId, name, adminName, adminPhone, address, attendanceMode } = body;
+
+    const cookieStore = await cookies();
+    const adminEmailCookie = cookieStore.get("admin_email")?.value;
+    const headerAdminEmail = request.headers.get("x-admin-email");
+    const targetEmail = (headerAdminEmail || adminEmailCookie || "").toLowerCase().trim();
+
+    const targetCompanyId = companyId || cookieStore.get("admin_company_id")?.value || request.headers.get("x-company-id");
+
+    if (!targetCompanyId && !targetEmail) {
+      return NextResponse.json({ error: "Missing company context" }, { status: 400 });
+    }
+
+    const { getLocalCompanies, saveLocalCompanies, getAllPlanRequests, savePlanRequests } = await import("@/lib/planRequests");
+
+    // 1. Update in local companies
+    const local = getLocalCompanies();
+    const compIdx = local.findIndex((c: any) => 
+      (targetCompanyId && c.id === targetCompanyId) || 
+      (targetEmail && c.adminEmail && c.adminEmail.toLowerCase() === targetEmail)
+    );
+
+    if (compIdx >= 0) {
+      if (name) local[compIdx].name = name.trim();
+      if (adminName) local[compIdx].adminName = adminName.trim();
+      if (adminPhone) local[compIdx].adminPhone = adminPhone.trim();
+      if (address !== undefined) local[compIdx].address = address.trim();
+      if (attendanceMode) local[compIdx].attendanceMode = attendanceMode;
+      saveLocalCompanies(local);
+    }
+
+    // 2. Update in plan requests
+    const planRequests = getAllPlanRequests();
+    const planIdx = planRequests.findIndex((r: any) =>
+      (targetCompanyId && r.companyId === targetCompanyId) ||
+      (targetEmail && r.adminEmail && r.adminEmail.toLowerCase() === targetEmail)
+    );
+
+    if (planIdx >= 0) {
+      if (name) planRequests[planIdx].companyName = name.trim();
+      if (adminName) planRequests[planIdx].adminName = adminName.trim();
+      if (adminPhone) planRequests[planIdx].adminPhone = adminPhone.trim();
+      if (address !== undefined) planRequests[planIdx].address = address.trim();
+      if (attendanceMode) planRequests[planIdx].attendanceMode = attendanceMode;
+      savePlanRequests(planRequests);
+    }
+
+    // 3. Update in database if valid UUID
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const dbId = targetCompanyId && isUuid.test(targetCompanyId) ? targetCompanyId : (compIdx >= 0 && isUuid.test(local[compIdx].id) ? local[compIdx].id : null);
+
+    if (dbId) {
+      try {
+        const updateData: any = {};
+        if (name) updateData.name = name.trim();
+        if (adminName) updateData.adminName = adminName.trim();
+        if (adminPhone) updateData.adminPhone = adminPhone.trim();
+        if (address !== undefined) updateData.address = address.trim();
+
+        await db.company.update({
+          where: { id: dbId },
+          data: updateData,
+        });
+
+        if (targetEmail) {
+          await db.adminUser.updateMany({
+            where: { email: targetEmail },
+            data: { name: adminName?.trim() },
+          });
+        }
+      } catch (dbErr: any) {
+        console.warn("Database company update warning (saved locally):", dbErr.message);
+      }
+    }
+
+    const updatedComp = compIdx >= 0 ? local[compIdx] : null;
+
+    return NextResponse.json({
+      success: true,
+      message: "Company profile updated successfully",
+      company: updatedComp,
+    });
+  } catch (error: any) {
+    console.error("Profile update error:", error);
+    return NextResponse.json({ error: "Failed to update profile", details: error.message }, { status: 500 });
+  }
+}

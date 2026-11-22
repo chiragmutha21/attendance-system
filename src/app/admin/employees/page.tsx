@@ -249,10 +249,7 @@ export default function EmployeeRegistry() {
 
   const isWithoutPhoto = 
     (selectedCompany as any)?.attendanceMode === "without_photo" ||
-    (selectedCompany?.subscription || "").toLowerCase().includes("without") ||
-    (selectedCompany?.subscription || "").toLowerCase().includes("plan a") ||
-    (selectedCompany?.subscription || "").toLowerCase().includes("plan-a") ||
-    (typeof window !== "undefined" && localStorage.getItem("attendanceMode") === "without_photo");
+    (selectedCompany?.subscription || "").toLowerCase().includes("without_photo");
 
   const validateEmployeeForm = () => {
     const errors: Record<string, string> = {};

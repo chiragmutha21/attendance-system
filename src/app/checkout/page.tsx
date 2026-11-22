@@ -283,6 +283,9 @@ function CheckOutContent() {
   };
 
   const initCamera = async () => {
+    if (attendanceMode === "without_photo") {
+      return;
+    }
     setCameraError(null);
     try {
       stopCamera();
@@ -532,7 +535,7 @@ function CheckOutContent() {
               if (registeredDetection) {
                 const distVal = faceapi.euclideanDistance(selfieDetection.descriptor, registeredDetection.descriptor);
                 distance = distVal;
-                const success = distVal <= 0.50;
+                const success = distVal <= 0.60;
                 if (!success) {
                   setSuccessData({
                     success: false,
@@ -647,14 +650,18 @@ function CheckOutContent() {
           setPhoneError(null);
           setPhoneVerifying(true);
           try {
-            const companyIdParam = company ? `&companyId=${encodeURIComponent(company.id)}` : "";
+            const activeCompanyId = queryCompanyId || company?.id || "";
+            const companyIdParam = activeCompanyId ? `&companyId=${encodeURIComponent(activeCompanyId)}` : "";
             const res = await fetch(`/api/attendance/fixed/verify-phone?phone=${encodeURIComponent(phoneParam)}${companyIdParam}`);
             const data = await res.json();
 
             if (!res.ok) {
               setPhoneError(data.error || "Phone verification failed.");
             } else {
-              if (!data.employee.registeredFaceImage) {
+              const mode = data.attendanceMode || data.employee?.attendanceMode || "with_photo";
+              setAttendanceMode(mode);
+
+              if (mode === "with_photo" && !data.employee.registeredFaceImage) {
                 setPhoneError("Face Verification Not Configured: No registered profile photo found. Please ask your administrator to upload a photo.");
                 return;
               }
@@ -663,7 +670,9 @@ function CheckOutContent() {
               
               // Start GPS and Camera once verified
               requestGPS();
-              initCamera();
+              if (mode === "with_photo") {
+                initCamera();
+              }
             }
           } catch (err) {
             console.error("Auto-verification error:", err);
@@ -931,7 +940,7 @@ function CheckOutContent() {
               height: "52px",
               borderRadius: "50%",
               background: "rgba(239, 68, 68, 0.2)",
-              color: "#f87171",
+              color: "#dc2626",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -939,10 +948,10 @@ function CheckOutContent() {
             }}>
               <CheckCircle size={26} />
             </div>
-            <h3 style={{ color: "#ffffff", fontSize: "16px", fontWeight: 600, marginBottom: "6px" }}>
+            <h3 style={{ color: "#7f1d1d", fontSize: "16px", fontWeight: 700, marginBottom: "6px" }}>
               Quick 1-Tap Check-Out Mode
             </h3>
-            <p style={{ color: "rgba(255, 255, 255, 0.7)", fontSize: "13px", margin: 0, lineHeight: "1.5" }}>
+            <p style={{ color: "#991b1b", fontSize: "13px", fontWeight: 500, margin: 0, lineHeight: "1.5" }}>
               Selfie capture is disabled for your company. Verify your GPS coordinates below and click Submit.
             </p>
           </div>

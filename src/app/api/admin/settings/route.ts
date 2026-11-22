@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { defaultOfficeConfig, getCompanyIdFromRequest, getOfficeConfig } from "@/lib/tenant";
-import { getLocalCompanies, saveLocalCompanies } from "@/lib/planRequests";
+import {
+  getLocalCompanies,
+  saveLocalCompanies,
+  getLocalBranches,
+  saveLocalBranches,
+  upsertLocalBranch,
+} from "@/lib/planRequests";
 
 // GET: Fetch office config
 export async function GET(request: Request) {
@@ -101,6 +107,44 @@ export async function POST(request: Request) {
       }
     } catch (localErr: any) {
       console.warn("Local companies update warning:", localErr.message);
+    }
+
+    // 3. Sync Main Office in local branches store
+    try {
+      const allLocalBranches = getLocalBranches();
+      const mainBranchIndex = allLocalBranches.findIndex(
+        (b: any) => b.companyId === companyId && b.isMainOffice
+      );
+      if (mainBranchIndex >= 0) {
+        allLocalBranches[mainBranchIndex].latitude = latNum;
+        allLocalBranches[mainBranchIndex].longitude = lngNum;
+        allLocalBranches[mainBranchIndex].radiusMeters = radNum;
+        allLocalBranches[mainBranchIndex].updatedAt = new Date().toISOString();
+        saveLocalBranches(allLocalBranches);
+      } else {
+        const compBranchIndex = allLocalBranches.findIndex((b: any) => b.companyId === companyId);
+        if (compBranchIndex >= 0) {
+          allLocalBranches[compBranchIndex].latitude = latNum;
+          allLocalBranches[compBranchIndex].longitude = lngNum;
+          allLocalBranches[compBranchIndex].radiusMeters = radNum;
+          allLocalBranches[compBranchIndex].isMainOffice = true;
+          allLocalBranches[compBranchIndex].updatedAt = new Date().toISOString();
+          saveLocalBranches(allLocalBranches);
+        } else {
+          upsertLocalBranch({
+            id: crypto.randomUUID(),
+            companyId,
+            name: "Main Office",
+            address: "Main Office Location",
+            latitude: latNum,
+            longitude: lngNum,
+            radiusMeters: radNum,
+            isMainOffice: true,
+          });
+        }
+      }
+    } catch (branchErr: any) {
+      console.warn("Local branch sync warning:", branchErr.message);
     }
 
     return NextResponse.json({

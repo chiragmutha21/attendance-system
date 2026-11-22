@@ -104,11 +104,33 @@ export async function GET(request: Request) {
 
     let branches = Array.from(branchMap.values());
 
+    const officeLat = localComp?.officeLatitude ?? dbCompany?.officeLatitude;
+    const officeLng = localComp?.officeLongitude ?? dbCompany?.officeLongitude;
+    const officeRadius = localComp?.officeRadiusMeters ?? dbCompany?.officeRadiusMeters;
+
+    // Synchronize main office branch with company's configured dashboard geofence
+    if (officeLat !== null && officeLat !== undefined && officeLng !== null && officeLng !== undefined) {
+      let mainB = branches.find((b: any) => b.isMainOffice);
+      if (!mainB && branches.length === 1) {
+        mainB = branches[0];
+        mainB.isMainOffice = true;
+      }
+      if (mainB) {
+        if (mainB.latitude !== Number(officeLat) || mainB.longitude !== Number(officeLng)) {
+          mainB.latitude = Number(officeLat);
+          mainB.longitude = Number(officeLng);
+          if (officeRadius) mainB.radiusMeters = Number(officeRadius);
+          mainB.updatedAt = new Date().toISOString();
+          upsertLocalBranch(mainB);
+        }
+      }
+    }
+
     // 3. Ensure at least one Main Office exists
     if (branches.length === 0) {
-      const officeLat = localComp?.officeLatitude ?? dbCompany?.officeLatitude ?? 28.6139;
-      const officeLng = localComp?.officeLongitude ?? dbCompany?.officeLongitude ?? 77.2090;
-      const officeRadius = localComp?.officeRadiusMeters ?? dbCompany?.officeRadiusMeters ?? 200;
+      const defaultLat = officeLat ?? 28.6139;
+      const defaultLng = officeLng ?? 77.2090;
+      const defaultRad = officeRadius ?? 200;
       const officeName = localComp?.name ? `${localComp.name} Office` : "Head Office";
       const officeAddr = localComp?.address || dbCompany?.address || "Main Office Address";
 
@@ -118,9 +140,9 @@ export async function GET(request: Request) {
         companyId: companyId,
         name: officeName,
         address: officeAddr,
-        latitude: Number(officeLat),
-        longitude: Number(officeLng),
-        radiusMeters: Number(officeRadius),
+        latitude: Number(defaultLat),
+        longitude: Number(defaultLng),
+        radiusMeters: Number(defaultRad),
         isMainOffice: true,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),

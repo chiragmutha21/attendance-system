@@ -1,65 +1,61 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCompanyIdFromRequest } from "@/lib/tenant";
+import { getLocalFestivals, saveLocalFestivals } from "@/lib/localFestivals";
+
+const isUuid = (val: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
 
 // GET: Fetch all observed festivals for the active company
 export async function GET(request: Request) {
   try {
-    let companyId = await getCompanyIdFromRequest(request);
+    const companyId = await getCompanyIdFromRequest(request);
 
-    // Verify company exists
-    const compExists = await db.company.findUnique({
-      where: { id: companyId },
-      select: { id: true },
-    });
-
-    if (!compExists) {
-      const fallbackComp = await db.company.findFirst({
-        where: { status: "active" },
-        orderBy: { createdAt: "asc" },
-        select: { id: true },
-      });
-      if (fallbackComp) {
-        companyId = fallbackComp.id;
+    // 1. Fetch from DB if valid UUID
+    let dbFestivals: any[] = [];
+    if (isUuid(companyId)) {
+      try {
+        dbFestivals = await db.festival.findMany({
+          where: { companyId },
+          orderBy: { date: "asc" },
+        });
+      } catch (dbErr: any) {
+        console.warn("DB festivals fetch warning:", dbErr.message);
       }
     }
 
-    const festivals = await db.festival.findMany({
-      where: { companyId },
-      orderBy: { date: "asc" },
-    });
+    // 2. Fetch from local festivals store
+    const localFestivals = getLocalFestivals(companyId);
+
+    // Merge: combine DB and local, keyed by date
+    const festivalMap = new Map<string, any>();
+    for (const f of dbFestivals) {
+      festivalMap.set(f.date, f);
+    }
+    for (const f of localFestivals) {
+      if (!festivalMap.has(f.date)) {
+        festivalMap.set(f.date, f);
+      }
+    }
+
+    const festivals = Array.from(festivalMap.values());
+    festivals.sort((a, b) => a.date.localeCompare(b.date));
 
     return NextResponse.json({ success: true, festivals });
   } catch (error: any) {
     console.error("Fetch festivals error:", error);
-    return NextResponse.json({ success: false, error: "Failed to fetch festivals", festivals: [] }, { status: 500 });
+    try {
+      const fallbackLocal = getLocalFestivals();
+      return NextResponse.json({ success: true, festivals: fallbackLocal });
+    } catch {
+      return NextResponse.json({ success: true, festivals: [] });
+    }
   }
 }
 
 // POST: Save/update the list of observed festivals for the active company
 export async function POST(request: Request) {
   try {
-    let companyId = await getCompanyIdFromRequest(request);
-
-    // Verify company exists in company_details table to satisfy foreign key constraint
-    const compExists = await db.company.findUnique({
-      where: { id: companyId },
-      select: { id: true },
-    });
-
-    if (!compExists) {
-      const fallbackComp = await db.company.findFirst({
-        where: { status: "active" },
-        orderBy: { createdAt: "asc" },
-        select: { id: true },
-      });
-      if (fallbackComp) {
-        companyId = fallbackComp.id;
-      } else {
-        return NextResponse.json({ error: "No active company found to associate holidays with." }, { status: 400 });
-      }
-    }
-
+    const companyId = await getCompanyIdFromRequest(request);
     const body = await request.json();
     const { festivals } = body;
 
@@ -67,7 +63,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid festivals data format" }, { status: 400 });
     }
 
-    // Validate entries and deduplicate by date to avoid unique constraint violations
+    // Validate entries and deduplicate by date
     const dateMap = new Map<string, { companyId: string; name: string; date: string }>();
 
     for (const f of festivals) {
@@ -92,15 +88,31 @@ export async function POST(request: Request) {
 
     const finalFestivals = Array.from(dateMap.values());
 
-    // Pooler-safe sequential execution: delete old holidays and insert updated ones
-    await db.festival.deleteMany({
-      where: { companyId },
-    });
+    // 1. Always persist to local store for instant availability
+    saveLocalFestivals(companyId, finalFestivals);
 
-    if (finalFestivals.length > 0) {
-      await db.festival.createMany({
-        data: finalFestivals,
-      });
+    // 2. Persist to DB if companyId is UUID and company exists
+    if (isUuid(companyId)) {
+      try {
+        const compExists = await db.company.findUnique({
+          where: { id: companyId },
+          select: { id: true },
+        });
+
+        if (compExists) {
+          await db.festival.deleteMany({
+            where: { companyId },
+          });
+
+          if (finalFestivals.length > 0) {
+            await db.festival.createMany({
+              data: finalFestivals,
+            });
+          }
+        }
+      } catch (dbErr: any) {
+        console.warn("DB festival save warning (saved locally):", dbErr.message);
+      }
     }
 
     return NextResponse.json({ success: true, message: "Holidays saved successfully", count: finalFestivals.length });
