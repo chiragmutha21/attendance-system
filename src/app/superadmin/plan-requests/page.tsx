@@ -59,9 +59,10 @@ export default function SuperAdminPlanRequestsPage() {
           );
           if (fresh && fresh.status === "approved") {
             if (typeof window !== "undefined") {
-              localStorage.setItem("presivox_last_approved_plan", JSON.stringify(fresh));
+              const { generatedPassword: _omit, ...safeCached } = fresh;
+              localStorage.setItem("presivox_last_approved_plan", JSON.stringify(safeCached));
             }
-            return fresh;
+            return { ...fresh, generatedPassword: prev.generatedPassword };
           }
           return prev;
         });
@@ -120,7 +121,8 @@ export default function SuperAdminPlanRequestsPage() {
         if (action === "approve" && data.item) {
           setApprovedResult(data.item);
           if (typeof window !== "undefined") {
-            localStorage.setItem("presivox_last_approved_plan", JSON.stringify(data.item));
+            const { generatedPassword: _omit, ...safeCached } = data.item;
+            localStorage.setItem("presivox_last_approved_plan", JSON.stringify(safeCached));
           }
         }
         await fetchRequests();
@@ -148,11 +150,19 @@ export default function SuperAdminPlanRequestsPage() {
           requestId: item.id,
           companyId: item.companyId,
           adminEmail: item.adminEmail,
+          ...(item.generatedPassword ? { tempPassword: item.generatedPassword } : {}),
         }),
       });
 
       const data = await res.json();
       if (data.success) {
+        if (data.tempPassword) {
+          setApprovedResult((prev) =>
+            prev && (prev.id === item.id || prev.adminEmail.toLowerCase() === item.adminEmail.toLowerCase())
+              ? { ...prev, generatedPassword: data.tempPassword }
+              : prev
+          );
+        }
         setSentEmailIds((prev) => [...prev, requestId]);
         setEmailStatusMsg({
           id: requestId,
@@ -288,7 +298,7 @@ export default function SuperAdminPlanRequestsPage() {
               <div><strong style={{ color: "#64748b" }}>Company:</strong> <div style={{ color: "#0f172a", fontWeight: 750, marginTop: "2px" }}>{approvedResult.companyName}</div></div>
               <div><strong style={{ color: "#64748b" }}>Plan Limit:</strong> <div style={{ color: "#0f172a", fontWeight: 750, marginTop: "2px" }}>{approvedResult.employeeLimit >= 999990 ? "Unlimited" : `${approvedResult.employeeLimit} Employees`}</div></div>
               <div><strong style={{ color: "#64748b" }}>Login ID / Email:</strong> <div style={{ color: "#2563eb", fontWeight: 750, marginTop: "2px" }}>{approvedResult.adminEmail}</div></div>
-              <div><strong style={{ color: "#64748b" }}>Generated Password:</strong> <div style={{ marginTop: "2px" }}><span style={{ color: "#1d4ed8", background: "#eff6ff", border: "1px solid #bfdbfe", padding: "2px 8px", borderRadius: "6px", fontFamily: "monospace", fontWeight: 750 }}>{approvedResult.generatedPassword}</span></div></div>
+              <div><strong style={{ color: "#64748b" }}>Generated Password:</strong> <div style={{ marginTop: "2px" }}><span style={{ color: "#1d4ed8", background: "#eff6ff", border: "1px solid #bfdbfe", padding: "2px 8px", borderRadius: "6px", fontFamily: "monospace", fontWeight: 750 }}>{approvedResult.generatedPassword || "Issued on Send Mail"}</span></div></div>
             </div>
 
             {/* Status Message (if any) */}
@@ -427,24 +437,26 @@ export default function SuperAdminPlanRequestsPage() {
                               <Key size={12} color="#2563eb" />
                               <span style={{ color: "#475569" }}>Pass:</span>
                               <span style={{ color: "#1d4ed8", fontWeight: 750, fontFamily: "monospace" }}>
-                                {req.generatedPassword || "Smart@123456"}
+                                {req.generatedPassword ? req.generatedPassword : "Secured (Hashed)"}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => copyPassword(req.generatedPassword || "Smart@123456", req.id)}
-                                style={{
-                                  background: "none",
-                                  border: "none",
-                                  padding: "0 2px",
-                                  cursor: "pointer",
-                                  display: "flex",
-                                  alignItems: "center",
-                                  color: copiedId === req.id ? "#059669" : "#64748b",
-                                }}
-                                title="Copy Password"
-                              >
-                                {copiedId === req.id ? <Check size={12} /> : <Copy size={12} />}
-                              </button>
+                              {req.generatedPassword && (
+                                <button
+                                  type="button"
+                                  onClick={() => copyPassword(req.generatedPassword!, req.id)}
+                                  style={{
+                                    background: "none",
+                                    border: "none",
+                                    padding: "0 2px",
+                                    cursor: "pointer",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    color: copiedId === req.id ? "#059669" : "#64748b",
+                                  }}
+                                  title="Copy Password"
+                                >
+                                  {copiedId === req.id ? <Check size={12} /> : <Copy size={12} />}
+                                </button>
+                              )}
                             </div>
                           )}
                         </td>

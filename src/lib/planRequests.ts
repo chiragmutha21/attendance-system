@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { db } from "@/lib/db";
 import { ensureAuthUser } from "@/lib/tenant";
 import { PRICING_PLANS, PlanConfig, PlanRequestItem } from "./plans";
+import { generateTemporaryPassword, hashPassword, isPasswordHashed } from "./password";
 
 export { PRICING_PLANS };
 export type { PlanConfig, PlanRequestItem };
@@ -111,6 +112,19 @@ function inferPlanFromCompany(comp: any): { planId: "plan-a" | "plan-b" | "plan-
   return { planId, planDef: PRICING_PLANS[planId] || PRICING_PLANS["plan-b"] };
 }
 
+function sanitizeHash(pwd?: string | null): string | null {
+  if (!pwd) return null;
+  return isPasswordHashed(pwd) ? pwd : hashPassword(pwd);
+}
+
+export function sanitizePlanRequestForClient(item: PlanRequestItem): Omit<PlanRequestItem, "generatedPassword"> & { hasPassword: boolean } {
+  const { generatedPassword, ...rest } = item;
+  return {
+    ...rest,
+    hasPassword: Boolean(generatedPassword),
+  };
+}
+
 function buildPlanRequestFromCompany(comp: any): PlanRequestItem {
   const { planId, planDef } = inferPlanFromCompany(comp);
   const attendanceMode: "with_photo" | "without_photo" =
@@ -134,7 +148,7 @@ function buildPlanRequestFromCompany(comp: any): PlanRequestItem {
     address: comp.address || "",
     attendanceMode,
     status: "approved",
-    generatedPassword: comp.generatedPassword || "Smart@123456",
+    generatedPassword: sanitizeHash(comp.generatedPassword || "Smart@123456") || undefined,
     onboarded: Boolean(comp.onboarded),
     createdAt: comp.createdAt ? new Date(comp.createdAt).toISOString() : new Date().toISOString(),
     updatedAt: comp.updatedAt ? new Date(comp.updatedAt).toISOString() : new Date().toISOString(),
@@ -177,7 +191,7 @@ async function ensurePlanRequestsSeeded(): Promise<void> {
               attendanceMode: r.attendanceMode || "with_photo",
               status: r.status || "pending",
               rejectionReason: r.rejectionReason || null,
-              generatedPassword: r.generatedPassword || null,
+              generatedPassword: r.generatedPassword ? sanitizeHash(r.generatedPassword) : null,
               companyId: r.companyId || null,
               approvedAt: r.approvedAt ? new Date(r.approvedAt) : null,
               onboarded: Boolean(r.onboarded ?? r.status === "approved"),
@@ -669,12 +683,13 @@ export async function approvePlanRequest(requestId: string): Promise<{ success: 
   }
 
   if (req.status === "approved" && req.companyId && isUuid(req.companyId)) {
-    return { success: true, item: req };
+    const { generatedPassword: _omitHash, ...safeItem } = req;
+    return { success: true, item: safeItem };
   }
 
   const emailLower = req.adminEmail.toLowerCase().trim();
-  const randomSuffix = Math.floor(100000 + Math.random() * 900000);
-  const generatedPassword = req.generatedPassword || `Smart@${randomSuffix}`;
+  const plainPassword = generateTemporaryPassword();
+  const hashedPassword = hashPassword(plainPassword);
   const companyCode =
     req.companyName
       .toLowerCase()
@@ -724,7 +739,7 @@ export async function approvePlanRequest(requestId: string): Promise<{ success: 
           subscription: "active",
           planId: req.planId,
           attendanceMode: req.attendanceMode || "with_photo",
-          generatedPassword,
+          generatedPassword: hashedPassword,
           status: "active",
         },
       });
@@ -745,7 +760,7 @@ export async function approvePlanRequest(requestId: string): Promise<{ success: 
           subscription: "active",
           planId: req.planId,
           attendanceMode: req.attendanceMode || "with_photo",
-          generatedPassword,
+          generatedPassword: hashedPassword,
           onboarded: Boolean(req.onboarded),
           status: "active",
           officeLatitude: 28.6139,
@@ -761,7 +776,7 @@ export async function approvePlanRequest(requestId: string): Promise<{ success: 
       where: { id: req.id },
       update: {
         status: "approved",
-        generatedPassword,
+        generatedPassword: hashedPassword,
         companyId: finalCompanyId,
         approvedAt,
       },
@@ -780,7 +795,7 @@ export async function approvePlanRequest(requestId: string): Promise<{ success: 
         address: req.address,
         attendanceMode: req.attendanceMode || "with_photo",
         status: "approved",
-        generatedPassword,
+        generatedPassword: hashedPassword,
         companyId: finalCompanyId,
         approvedAt,
         onboarded: Boolean(req.onboarded),
@@ -793,13 +808,13 @@ export async function approvePlanRequest(requestId: string): Promise<{ success: 
       finalCompanyId = `comp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     }
     req.status = "approved";
-    req.generatedPassword = generatedPassword;
+    req.generatedPassword = hashedPassword;
     req.companyId = finalCompanyId;
     req.approvedAt = new Date().toISOString();
     req.updatedAt = new Date().toISOString();
   }
 
-  // Update local caches (best-effort)
+  // Update local caches (best-effort, storing ONLY hashed password)
   const localCompanies = getLocalCompanies();
   const existingCompIndex = localCompanies.findIndex(
     (c) => (c.adminEmail && c.adminEmail.toLowerCase() === emailLower) || c.id === finalCompanyId
@@ -817,7 +832,7 @@ export async function approvePlanRequest(requestId: string): Promise<{ success: 
     subscription: "active",
     planId: req.planId,
     attendanceMode: req.attendanceMode,
-    generatedPassword,
+    generatedPassword: hashedPassword,
     status: "active",
     officeLatitude: 28.6139,
     officeLongitude: 77.2090,
@@ -841,7 +856,53 @@ export async function approvePlanRequest(requestId: string): Promise<{ success: 
   }
   savePlanRequests(fileRequests);
 
-  return { success: true, item: req };
+  // Return one-time plaintext temporary password to caller for immediate SuperAdmin display/email dispatch
+  return { success: true, item: { ...req, generatedPassword: plainPassword } };
+}
+
+/**
+ * Issues and persists a fresh hashed temporary password for a company/plan request
+ * when dispatching credentials via email (e.g. re-sending from Super Admin table).
+ */
+export async function issueTemporaryPasswordAsync(params: {
+  requestId?: string;
+  companyId?: string;
+  adminEmail?: string;
+}): Promise<string> {
+  const plainPassword = generateTemporaryPassword();
+  const hashedPassword = hashPassword(plainPassword);
+  const emailLower = params.adminEmail?.toLowerCase().trim() || "";
+  const companyId = params.companyId?.trim() || "";
+  const requestId = params.requestId?.trim() || "";
+
+  try {
+    if (requestId) {
+      await db.planRequest.updateMany({
+        where: { id: requestId },
+        data: { generatedPassword: hashedPassword },
+      });
+    }
+    if (emailLower) {
+      await db.planRequest.updateMany({
+        where: { adminEmail: { equals: emailLower, mode: "insensitive" } },
+        data: { generatedPassword: hashedPassword },
+      });
+      await db.company.updateMany({
+        where: { adminEmail: { equals: emailLower, mode: "insensitive" } },
+        data: { generatedPassword: hashedPassword },
+      });
+    }
+    if (isUuid(companyId)) {
+      await db.company.updateMany({
+        where: { id: companyId },
+        data: { generatedPassword: hashedPassword },
+      });
+    }
+  } catch (err: any) {
+    console.warn("DB warning updating issued password hash:", err.message);
+  }
+
+  return plainPassword;
 }
 
 export async function rejectPlanRequestAsync(

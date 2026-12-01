@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import jwt, { type JwtPayload } from "jsonwebtoken";
-import { resolvePlanRequestForDispatchAsync } from "@/lib/planRequests";
+import { issueTemporaryPasswordAsync, resolvePlanRequestForDispatchAsync } from "@/lib/planRequests";
+import { verifyPassword } from "@/lib/password";
 import { sendPlanApprovalEmail } from "@/lib/email";
 
 async function isSuperAdminRequest() {
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { requestId, companyId, adminEmail } = body;
+    const { requestId, companyId, adminEmail, tempPassword } = body;
 
     if (!requestId && !companyId && !adminEmail) {
       return NextResponse.json({ error: "Missing requestId, companyId, or adminEmail" }, { status: 400 });
@@ -44,11 +45,32 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Plan request or company not found" }, { status: 404 });
     }
 
+    // Use caller's one-time tempPassword ONLY if it matches the stored scrypt hash;
+    // otherwise generate, hash, and store a fresh temporary password.
+    let dispatchPassword = "";
+    if (
+      typeof tempPassword === "string" &&
+      tempPassword.length > 0 &&
+      item.generatedPassword &&
+      verifyPassword(tempPassword, item.generatedPassword)
+    ) {
+      dispatchPassword = tempPassword;
+    } else {
+      dispatchPassword = await issueTemporaryPasswordAsync({
+        requestId: item.id,
+        companyId: item.companyId,
+        adminEmail: item.adminEmail,
+      });
+    }
+
     const origin =
       request.headers.get("origin") ||
       process.env.NEXT_PUBLIC_APP_URL ||
       "https://presivox.com";
-    const result = await sendPlanApprovalEmail({ item, origin });
+    const result = await sendPlanApprovalEmail({
+      item: { ...item, generatedPassword: dispatchPassword },
+      origin,
+    });
 
     if (!result.success) {
       return NextResponse.json({ success: false, error: result.error }, { status: 400 });
@@ -57,6 +79,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       message: `Official login credentials successfully emailed to ${item.adminEmail}`,
+      tempPassword: dispatchPassword,
     });
   } catch (err: any) {
     console.error("Send plan email API error:", err);

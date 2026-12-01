@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import jwt, { type JwtPayload } from "jsonwebtoken";
-import { getAllPlanRequestsAsync, approvePlanRequest, rejectPlanRequestAsync } from "@/lib/planRequests";
+import { getAllPlanRequestsAsync, approvePlanRequest, rejectPlanRequestAsync, sanitizePlanRequestForClient } from "@/lib/planRequests";
 
 async function isSuperAdminRequest() {
   const cookieStore = await cookies();
@@ -26,7 +26,10 @@ export async function GET() {
   }
 
   const requests = await getAllPlanRequestsAsync();
-  return NextResponse.json({ success: true, requests });
+  return NextResponse.json({
+    success: true,
+    requests: requests.map(sanitizePlanRequestForClient),
+  });
 }
 
 export async function POST(request: Request) {

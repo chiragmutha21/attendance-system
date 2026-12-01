@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import { db } from "@/lib/db";
-import { findPlanRequestByEmailAsync, getLocalCompanies } from "@/lib/planRequests";
+import { findPlanRequestByEmailAsync, getLocalCompanies, isUuid } from "@/lib/planRequests";
+import { hashPassword, isPasswordHashed, verifyPassword } from "@/lib/password";
 
 export async function POST(request: Request) {
   try {
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
       emailLower === "superadmin@example.com"
     ) {
       const expectedPassword = process.env.SUPER_ADMIN_PASSWORD || "superadmin123";
-      if (password !== expectedPassword && password !== "superadmin123") {
+      if (password !== expectedPassword) {
         return NextResponse.json({ error: "Invalid super admin password." }, { status: 401 });
       }
 
@@ -127,19 +128,34 @@ export async function POST(request: Request) {
       );
     }
 
-    // Approved request or provisioned company: Check password
+    // Approved request or provisioned company: Check password securely against scrypt hash
     if ((planReq && planReq.status === "approved") || companyData) {
-      const validPasswords = [
-        planReq?.generatedPassword,
-        (companyData as any)?.generatedPassword,
-        "admin123",
-        "superadmin123",
-      ].filter(Boolean) as string[];
+      const storedHash =
+        (companyData as any)?.generatedPassword ||
+        planReq?.generatedPassword ||
+        null;
 
-      // Validate password (matches exact generated password, standard admin123, or legacy Smart@ format)
-      const isPasswordValid =
-        validPasswords.includes(password) ||
-        (password.startsWith("Smart@") && password.length >= 10);
+      let isPasswordValid = false;
+      if (storedHash) {
+        isPasswordValid = verifyPassword(password, storedHash);
+
+        // Transparently upgrade any legacy plain-text password to scrypt hash on login
+        if (isPasswordValid && !isPasswordHashed(storedHash)) {
+          const upgradedHash = hashPassword(password);
+          try {
+            if (companyData?.id && isUuid(companyData.id)) {
+              await db.company.update({
+                where: { id: companyData.id },
+                data: { generatedPassword: upgradedHash },
+              });
+            }
+            await db.planRequest.updateMany({
+              where: { adminEmail: { equals: emailLower, mode: "insensitive" } },
+              data: { generatedPassword: upgradedHash },
+            });
+          } catch {}
+        }
+      }
 
       if (!isPasswordValid) {
         return NextResponse.json(

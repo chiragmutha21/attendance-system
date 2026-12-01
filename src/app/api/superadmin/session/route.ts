@@ -36,7 +36,7 @@ export async function POST(request: Request) {
   const expectedPassword = process.env.SUPER_ADMIN_PASSWORD || "superadmin123";
 
   const isEmailMatch = email === expectedEmail || email === "presivox@gmail.com" || email === "superadmin@example.com";
-  const isPassMatch = password === expectedPassword || password === "superadmin123";
+  const isPassMatch = password === expectedPassword;
 
   if (!isEmailMatch || !isPassMatch) {
     return NextResponse.json({ error: "Invalid super admin credentials." }, { status: 401 });
