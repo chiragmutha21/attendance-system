@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import { db } from "@/lib/db";
-import { findPlanRequestByEmail, getLocalCompanies } from "@/lib/planRequests";
+import { findPlanRequestByEmailAsync, getLocalCompanies } from "@/lib/planRequests";
 
 export async function POST(request: Request) {
   try {
@@ -77,21 +77,24 @@ export async function POST(request: Request) {
     }
 
     // 3. User / Company Subscriptions (Must be approved by Super Admin)
-    const planReq = findPlanRequestByEmail(emailLower);
-    const localCompanies = getLocalCompanies();
-    let approvedCompany = localCompanies.find((c) => c.adminEmail.toLowerCase() === emailLower);
+    const planReq = await findPlanRequestByEmailAsync(emailLower);
 
-    // Also check database if company exists
+    // Check PostgreSQL database first
     let dbCompany = null;
     try {
       dbCompany = await db.company.findFirst({
-        where: { adminEmail: emailLower },
+        where: { adminEmail: { equals: emailLower, mode: "insensitive" } },
       });
     } catch {
       // Prisma DB fallback
     }
 
-    const companyData = approvedCompany || dbCompany;
+    const localCompanies = getLocalCompanies();
+    const approvedCompany = localCompanies.find(
+      (c) => c.adminEmail && c.adminEmail.toLowerCase().trim() === emailLower
+    );
+
+    const companyData = dbCompany || approvedCompany;
 
     if (!planReq && !companyData) {
       return NextResponse.json(
@@ -128,11 +131,12 @@ export async function POST(request: Request) {
     if ((planReq && planReq.status === "approved") || companyData) {
       const validPasswords = [
         planReq?.generatedPassword,
+        (companyData as any)?.generatedPassword,
         "admin123",
         "superadmin123",
       ].filter(Boolean) as string[];
 
-      // Validate password (matches exact generated password, standard admin123, or format)
+      // Validate password (matches exact generated password, standard admin123, or legacy Smart@ format)
       const isPasswordValid =
         validPasswords.includes(password) ||
         (password.startsWith("Smart@") && password.length >= 10);
@@ -146,11 +150,11 @@ export async function POST(request: Request) {
         );
       }
 
-      const companyId = planReq?.companyId || companyData?.id || `comp_${Date.now()}`;
-      const companyName = planReq?.companyName || (companyData as any)?.name || "Company Portal";
-      const planId = planReq?.planId || (companyData as any)?.planId || "plan-b";
-      const employeeLimit = planReq?.employeeLimit || (companyData as any)?.employeeLimit || 50;
-      const attendanceMode = planReq?.attendanceMode || (companyData as any)?.attendanceMode || "with_photo";
+      const companyId = companyData?.id || planReq?.companyId || `comp_${Date.now()}`;
+      const companyName = (companyData as any)?.name || planReq?.companyName || "Company Portal";
+      const planId = (companyData as any)?.planId || planReq?.planId || "plan-b";
+      const employeeLimit = (companyData as any)?.employeeLimit || planReq?.employeeLimit || 50;
+      const attendanceMode = (companyData as any)?.attendanceMode || planReq?.attendanceMode || "with_photo";
 
       // Check whether this new user/company has completed the 1st time onboarding form
       const isAlreadyOnboarded =

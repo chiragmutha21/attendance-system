@@ -179,11 +179,11 @@ export default function CompanyProfilePage() {
       <div className={styles.adminLayout}>
         <Sidebar activeKey="profile" onCompanyChange={(id) => { setSelectedCompanyId(id); fetchProfile(id); }} />
 
-        <main className={styles.mainContent}>
-          <div className={styles.topBar}>
+        <main className={styles.mainContainer}>
+          <div className={styles.header}>
             <div>
-              <h1 className={styles.pageTitle}>My Company Profile</h1>
-              <p className={styles.pageSubtitle}>
+              <h1 className={styles.headerTitle}>My Company Profile</h1>
+              <p className={styles.headerSubtitle}>
                 Manage your organization identity, administrator contact details, and attendance preferences.
               </p>
             </div>
@@ -230,12 +230,12 @@ export default function CompanyProfilePage() {
               <Loader2 className="animate-spin" size={36} color="var(--color-primary)" />
             </div>
           ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "24px" }}>
+            <div className={styles.dashboardGrid}>
               {/* Left Column: Organization & Admin Details Form */}
-              <div className="glass-panel" style={{ padding: "28px", borderRadius: "16px", backgroundColor: "#ffffff", border: "1px solid var(--border-light)" }}>
+              <div className={styles.contentCard} style={{ marginBottom: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "20px" }}>
                   <Building2 size={22} color="var(--color-primary)" />
-                  <h2 style={{ fontSize: "1.2rem", fontWeight: 700, margin: 0, color: "var(--text-main)" }}>
+                  <h2 style={{ fontSize: "1.2rem", fontWeight: 700, margin: 0, color: "var(--ink)" }}>
                     Organization Information
                   </h2>
                 </div>
@@ -247,11 +247,10 @@ export default function CompanyProfilePage() {
                     </label>
                     <input
                       type="text"
-                      className="input"
+                      className="form-input"
                       value={companyName}
                       onChange={(e) => setCompanyName(e.target.value)}
                       required
-                      style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.95rem" }}
                     />
                   </div>
 
@@ -260,35 +259,34 @@ export default function CompanyProfilePage() {
                       Company Address / Headquarters
                     </label>
                     <textarea
-                      className="input"
+                      className="form-input"
                       value={companyAddress}
                       onChange={(e) => setCompanyAddress(e.target.value)}
                       rows={2}
                       placeholder="e.g. 402, Cyber Tower, Sector 62, Noida"
-                      style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.95rem" }}
+                      style={{ resize: "vertical" }}
                     />
                   </div>
 
                   <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: "18px" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
                       <User size={18} color="var(--color-primary)" />
-                      <h3 style={{ fontSize: "1rem", fontWeight: 700, margin: 0, color: "var(--text-main)" }}>
+                      <h3 style={{ fontSize: "1rem", fontWeight: 700, margin: 0, color: "var(--ink)" }}>
                         Administrator Contact
                       </h3>
                     </div>
 
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+                    <div className={styles.formGridTwo}>
                       <div>
                         <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "6px" }}>
                           Admin Name *
                         </label>
                         <input
                           type="text"
-                          className="input"
+                          className="form-input"
                           value={adminName}
                           onChange={(e) => setAdminName(e.target.value)}
                           required
-                          style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.92rem" }}
                         />
                       </div>
                       <div>
@@ -297,11 +295,10 @@ export default function CompanyProfilePage() {
                         </label>
                         <input
                           type="text"
-                          className="input"
+                          className="form-input"
                           value={adminPhone}
                           onChange={(e) => setAdminPhone(e.target.value)}
                           required
-                          style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.92rem" }}
                         />
                       </div>
                     </div>
@@ -312,11 +309,11 @@ export default function CompanyProfilePage() {
                       </label>
                       <input
                         type="email"
-                        className="input"
+                        className="form-input"
                         value={adminEmail}
                         readOnly
                         disabled
-                        style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #e2e8f0", backgroundColor: "#f8fafc", color: "#64748b", fontSize: "0.92rem", cursor: "not-allowed" }}
+                        style={{ backgroundColor: "#f8fafc", color: "#64748b", cursor: "not-allowed" }}
                       />
                       <span style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "4px", display: "block" }}>
                         Login email is verified and locked to your subscription.
@@ -328,7 +325,7 @@ export default function CompanyProfilePage() {
                     <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "8px" }}>
                       Attendance Verification Mode
                     </label>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                    <div className={styles.formGridTwo}>
                       <label style={{
                         padding: "12px",
                         borderRadius: "10px",
@@ -409,10 +406,10 @@ export default function CompanyProfilePage() {
               {/* Right Column: Logo Upload & Subscription Status */}
               <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
                 {/* Logo Box */}
-                <div className="glass-panel" style={{ padding: "28px", borderRadius: "16px", backgroundColor: "#ffffff", border: "1px solid var(--border-light)" }}>
+                <div className={styles.contentCard} style={{ marginBottom: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "16px" }}>
                     <Camera size={22} color="var(--color-primary)" />
-                    <h2 style={{ fontSize: "1.2rem", fontWeight: 700, margin: 0, color: "var(--text-main)" }}>
+                    <h2 style={{ fontSize: "1.2rem", fontWeight: 700, margin: 0, color: "var(--ink)" }}>
                       Company Branding Logo
                     </h2>
                   </div>
@@ -490,30 +487,30 @@ export default function CompanyProfilePage() {
                 </div>
 
                 {/* Subscription Details Box */}
-                <div className="glass-panel" style={{ padding: "28px", borderRadius: "16px", backgroundColor: "#ffffff", border: "1px solid var(--border-light)" }}>
+                <div className={styles.contentCard} style={{ marginBottom: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "16px" }}>
                     <CreditCard size={22} color="var(--color-primary)" />
-                    <h2 style={{ fontSize: "1.2rem", fontWeight: 700, margin: 0, color: "var(--text-main)" }}>
+                    <h2 style={{ fontSize: "1.2rem", fontWeight: 700, margin: 0, color: "var(--ink)" }}>
                       Active Subscription
                     </h2>
                   </div>
 
                   <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid #f1f5f9" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: "1px solid #f1f5f9" }}>
                       <span style={{ fontSize: "0.88rem", color: "#64748b" }}>Current Plan:</span>
-                      <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--text-main)" }}>
+                      <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--ink)", textTransform: "capitalize" }}>
                         {subscription}
                       </span>
                     </div>
 
-                    <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid #f1f5f9" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: "1px solid #f1f5f9" }}>
                       <span style={{ fontSize: "0.88rem", color: "#64748b" }}>Employee Limit:</span>
-                      <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--text-main)" }}>
+                      <span style={{ fontSize: "0.92rem", fontWeight: 700, color: "var(--ink)" }}>
                         {Number(employeeLimit) >= 999990 ? "Unlimited" : `Up to ${employeeLimit} Employees`}
                       </span>
                     </div>
 
-                    <div style={{ display: "flex", justifyContent: "space-between", padding: "10px 0" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0" }}>
                       <span style={{ fontSize: "0.88rem", color: "#64748b" }}>Status:</span>
                       <span style={{
                         display: "inline-flex",

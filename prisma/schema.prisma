@@ -40,6 +40,13 @@ model Company {
   countryCode          String             @default("+91") @map("country_code")
   employeeLimit        Int                @default(25) @map("employee_limit")
   subscription         String             @default("trial")
+  planId               String             @default("plan-b") @map("plan_id")
+  attendanceMode       String             @default("with_photo") @map("attendance_mode")
+  geofenceMode         String             @default("strict") @map("geofence_mode")
+  shiftStandard        String             @default("8_hours") @map("shift_standard")
+  onboarded            Boolean            @default(false)
+  locationSaved        Boolean            @default(false) @map("location_saved")
+  generatedPassword    String?            @map("generated_password")
   status               String             @default("active")
   officeLatitude       Float?             @map("office_latitude")
   officeLongitude      Float?             @map("office_longitude")
@@ -154,6 +161,35 @@ model Branch {
 
   @@index([companyId])
   @@map("company_branches")
+  @@schema("public")
+}
+
+model PlanRequest {
+  id                String    @id
+  planId            String    @map("plan_id")
+  planName          String    @map("plan_name")
+  employeeLimit     Int       @map("employee_limit")
+  basePrice         Float     @map("base_price")
+  gstAmount         Float     @map("gst_amount")
+  totalAmount       Float     @map("total_amount")
+  adminName         String    @map("admin_name")
+  adminEmail        String    @map("admin_email")
+  adminPhone        String    @map("admin_phone")
+  companyName       String    @map("company_name")
+  address           String    @default("")
+  attendanceMode    String    @default("with_photo") @map("attendance_mode")
+  status            String    @default("pending")
+  rejectionReason   String?   @map("rejection_reason")
+  generatedPassword String?   @map("generated_password")
+  companyId         String?   @map("company_id")
+  approvedAt        DateTime? @map("approved_at") @db.Timestamptz(6)
+  onboarded         Boolean   @default(false)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([adminEmail], map: "idx_plan_requests_admin_email")
+  @@index([companyId], map: "idx_plan_requests_company_id")
+  @@map("plan_requests")
   @@schema("public")
 }
 

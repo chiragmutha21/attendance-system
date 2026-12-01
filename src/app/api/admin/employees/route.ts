@@ -4,7 +4,7 @@ import { employeeSchema, formatZodError, normalizeEmployeeInput } from "@/lib/va
 import { getCompanyIdFromRequest } from "@/lib/tenant";
 import { uploadFaceImage } from "@/lib/storage";
 import { getLocalEmployees, addLocalEmployee, saveLocalEmployees } from "@/lib/localEmployees";
-import { findPlanRequestByCompanyId, getLocalCompanies } from "@/lib/planRequests";
+import { findPlanRequestByCompanyIdAsync, getLocalCompanies, isUuid } from "@/lib/planRequests";
 
 // GET: List all employees
 export async function GET(request: Request) {
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     // 1. Check local companies / plan requests
     const localCompanies = getLocalCompanies();
     const matchedComp = localCompanies.find((c) => c.id === companyId);
-    const planReq = findPlanRequestByCompanyId(companyId);
+    const planReq = await findPlanRequestByCompanyIdAsync(companyId);
 
     if (matchedComp) {
       employeeLimit = matchedComp.employeeLimit || 25;
@@ -73,28 +73,34 @@ export async function POST(request: Request) {
     }
 
     // 2. Check DB company (if available)
-    try {
-      const company = await db.company.findUnique({
-        where: { id: companyId },
-        include: {
-          _count: {
-            select: { employees: true },
+    let dbCount = 0;
+    if (isUuid(companyId)) {
+      try {
+        const company = await db.company.findUnique({
+          where: { id: companyId },
+          include: {
+            _count: {
+              select: { employees: true },
+            },
           },
-        },
-      });
-      if (company && company.employeeLimit) {
-        employeeLimit = company.employeeLimit;
-        if ((company as any).attendanceMode) {
-          attendanceMode = (company as any).attendanceMode;
+        });
+        if (company) {
+          dbCount = company._count?.employees || 0;
+          if (company.employeeLimit) {
+            employeeLimit = company.employeeLimit;
+          }
+          if (company.attendanceMode) {
+            attendanceMode = company.attendanceMode;
+          }
         }
+      } catch {
+        // Use resolved local limit
       }
-    } catch {
-      // Use resolved local limit
     }
 
     // Count existing employees (DB or local)
     const localList = getLocalEmployees(companyId);
-    const currentCount = localList.length;
+    const currentCount = Math.max(dbCount, localList.length);
 
     // Strict Plan Limit Enforcement: e.g. Plan A cannot have > 10 employees
     if (employeeLimit && employeeLimit < 999990 && currentCount >= employeeLimit) {

@@ -142,7 +142,7 @@ export async function getCompanyIdFromRequest(request: Request) {
   if (headerAdminEmail && headerAdminEmail !== "admin@example.com") {
     try {
       const comp = await db.company.findFirst({
-        where: { adminEmail: headerAdminEmail },
+        where: { adminEmail: { equals: headerAdminEmail, mode: "insensitive" } },
         select: { id: true, name: true },
       });
       if (comp) return comp.id;
@@ -173,14 +173,14 @@ export async function getOfficeConfig(companyId: string) {
     try {
       company = await db.company.findUnique({
         where: { id: companyId },
-        select: { officeLatitude: true, officeLongitude: true, officeRadiusMeters: true },
+        select: { officeLatitude: true, officeLongitude: true, officeRadiusMeters: true, locationSaved: true },
       });
     } catch (err) {
       console.warn("DB getOfficeConfig warning:", err);
     }
   }
 
-  // Also check local companies store
+  // Also check local companies store (fallback)
   let localComp: any = null;
   try {
     const { getLocalCompanies } = await import("./planRequests");
@@ -193,7 +193,7 @@ export async function getOfficeConfig(companyId: string) {
   const radius = company?.officeRadiusMeters ?? localComp?.officeRadiusMeters ?? 200;
 
   const isDefaultDelhi = (lat === 28.6139 && (lng === 77.209 || lng === 77.2090));
-  const isSaved = localComp?.locationSaved === true || (lat !== null && lat !== undefined && !isDefaultDelhi);
+  const isSaved = company?.locationSaved === true || localComp?.locationSaved === true || (lat !== null && lat !== undefined && !isDefaultDelhi);
 
   if (lat === null || lat === undefined) {
     return {

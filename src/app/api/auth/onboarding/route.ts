@@ -8,7 +8,8 @@ import {
   saveLocalCompanies, 
   getAllPlanRequests, 
   savePlanRequests,
-  findPlanRequestByEmail
+  findPlanRequestByEmailAsync,
+  isUuid
 } from "@/lib/planRequests";
 
 export async function POST(request: Request) {
@@ -79,14 +80,18 @@ export async function POST(request: Request) {
       }
     }
 
+    const existingPlanReq = await findPlanRequestByEmailAsync(email);
+
     // 1. Update in Database if available
     try {
       let dbCompany = null;
-      if (targetCompanyId) {
+      if (isUuid(targetCompanyId)) {
         dbCompany = await db.company.findUnique({ where: { id: targetCompanyId } });
       }
       if (!dbCompany) {
-        dbCompany = await db.company.findFirst({ where: { adminEmail: email } });
+        dbCompany = await db.company.findFirst({
+          where: { adminEmail: { equals: email, mode: "insensitive" } },
+        });
       }
 
       if (dbCompany) {
@@ -107,35 +112,63 @@ export async function POST(request: Request) {
             officeLongitude: lngNum,
             officeRadiusMeters: radiusNum,
             address: address || dbCompany.address,
+            attendanceMode: attendanceMode || dbCompany.attendanceMode,
+            geofenceMode: geofenceMode || dbCompany.geofenceMode,
+            shiftStandard: shiftStandard || dbCompany.shiftStandard,
+            onboarded: true,
+            locationSaved: true,
             ...(logoUrl ? { logoUrl } : {}),
           },
         });
       } else {
         // Create new company in DB
-        const count = await db.company.count();
-        const nextNum = count + 1;
-        const companyCode = String(nextNum).padStart(2, "0");
+        const companyCode =
+          (name || "company")
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "")
+            .slice(0, 10) + `-${Math.floor(100 + Math.random() * 900)}`;
 
         const created = await db.company.create({
           data: {
-            name: name || "My Company",
+            name: name || existingPlanReq?.companyName || "My Company",
             companyCode,
-            adminName: adminName || "Admin",
+            adminName: adminName || existingPlanReq?.adminName || "Admin",
             adminEmail: email,
-            adminPhone: adminPhone || "+919999999999",
+            adminPhone: adminPhone || existingPlanReq?.adminPhone || "+919999999999",
             countryCode: "+91",
-            employeeLimit: 50,
-            subscription: "Standard",
+            employeeLimit: existingPlanReq?.employeeLimit || 50,
+            subscription: "active",
+            planId: existingPlanReq?.planId || "plan-b",
+            attendanceMode: attendanceMode || existingPlanReq?.attendanceMode || "with_photo",
+            geofenceMode: geofenceMode || "strict",
+            shiftStandard: shiftStandard || "8_hours",
+            generatedPassword: existingPlanReq?.generatedPassword || null,
+            onboarded: true,
+            locationSaved: true,
             status: "active",
             officeLatitude: latNum,
             officeLongitude: lngNum,
             officeRadiusMeters: radiusNum,
-            address: address || "",
+            address: address || existingPlanReq?.address || "",
             ...(logoUrl ? { logoUrl } : {}),
           },
         });
         targetCompanyId = created.id;
       }
+
+      // Sync onboarding state in DB plan_requests
+      await db.planRequest.updateMany({
+        where: { adminEmail: { equals: email, mode: "insensitive" } },
+        data: {
+          companyId: targetCompanyId,
+          ...(name ? { companyName: name } : {}),
+          ...(adminName ? { adminName } : {}),
+          ...(adminPhone ? { adminPhone } : {}),
+          ...(address !== undefined ? { address } : {}),
+          ...(attendanceMode ? { attendanceMode } : {}),
+          onboarded: true,
+        },
+      });
     } catch (dbErr: any) {
       console.warn("Database unavailable during onboarding save (using local sync):", dbErr.message);
     }

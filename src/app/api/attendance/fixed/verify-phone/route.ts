@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getLocalCompanies, findPlanRequestByCompanyId } from "@/lib/planRequests";
+import { getLocalCompanies, findPlanRequestByCompanyIdAsync } from "@/lib/planRequests";
 import { findLocalEmployeeByPhone } from "@/lib/localEmployees";
 
 export async function GET(request: Request) {
@@ -124,16 +124,15 @@ export async function GET(request: Request) {
     // Determine company's configured attendance mode (with_photo vs without_photo)
     let attendanceMode: "with_photo" | "without_photo" = "with_photo";
     try {
-      const local = getLocalCompanies();
-      const localComp = local.find((c) => c.id === employee.companyId);
-      const planReq = findPlanRequestByCompanyId(employee.companyId);
-      
       let dbCompany: any = null;
       if (isUuid.test(employee.companyId)) {
         dbCompany = await db.company.findUnique({ where: { id: employee.companyId } });
       }
+      const local = getLocalCompanies();
+      const localComp = local.find((c) => c.id === employee.companyId);
+      const planReq = await findPlanRequestByCompanyIdAsync(employee.companyId);
 
-      const mode = localComp?.attendanceMode || planReq?.attendanceMode || (dbCompany as any)?.attendanceMode;
+      const mode = dbCompany?.attendanceMode || localComp?.attendanceMode || planReq?.attendanceMode;
       const sub = (dbCompany?.subscription || "").toLowerCase();
 
       if (

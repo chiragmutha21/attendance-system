@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createPlanRequest, getAllPlanRequests } from "@/lib/planRequests";
+import { createPlanRequest, findPlanRequestByEmailAsync } from "@/lib/planRequests";
 
 export async function GET(request: Request) {
   try {
@@ -10,10 +10,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, error: "Email query param required" }, { status: 400 });
     }
 
-    const allRequests = getAllPlanRequests();
-    const matched = allRequests
-      .filter((r) => r.adminEmail.toLowerCase().trim() === email)
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+    const matched = await findPlanRequestByEmailAsync(email);
 
     if (!matched) {
       return NextResponse.json({ success: false, error: "No plan request found for this email" }, { status: 404 });

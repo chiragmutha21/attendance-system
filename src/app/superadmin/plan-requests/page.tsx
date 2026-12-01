@@ -49,6 +49,22 @@ export default function SuperAdminPlanRequestsPage() {
       const data = await res.json();
       if (data.success && data.requests) {
         setRequests(data.requests);
+        setApprovedResult((prev) => {
+          if (!prev) return prev;
+          const fresh = (data.requests as PlanRequestItem[]).find(
+            (r) =>
+              r.id === prev.id ||
+              (prev.companyId && r.companyId === prev.companyId) ||
+              r.adminEmail.toLowerCase() === prev.adminEmail.toLowerCase()
+          );
+          if (fresh && fresh.status === "approved") {
+            if (typeof window !== "undefined") {
+              localStorage.setItem("presivox_last_approved_plan", JSON.stringify(fresh));
+            }
+            return fresh;
+          }
+          return prev;
+        });
       }
     } catch (err) {
       console.error(err);
@@ -119,7 +135,8 @@ export default function SuperAdminPlanRequestsPage() {
     }
   };
 
-  const handleSendEmail = async (requestId: string) => {
+  const handleSendEmail = async (item: PlanRequestItem) => {
+    const requestId = item.id;
     try {
       setEmailSendingId(requestId);
       setEmailStatusMsg(null);
@@ -127,7 +144,11 @@ export default function SuperAdminPlanRequestsPage() {
       const res = await fetch("/api/superadmin/send-plan-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestId }),
+        body: JSON.stringify({
+          requestId: item.id,
+          companyId: item.companyId,
+          adminEmail: item.adminEmail,
+        }),
       });
 
       const data = await res.json();
@@ -293,7 +314,7 @@ export default function SuperAdminPlanRequestsPage() {
             <div style={{ marginTop: "16px", display: "flex", gap: "10px", alignItems: "center" }}>
               <button
                 type="button"
-                onClick={() => handleSendEmail(approvedResult.id)}
+                onClick={() => handleSendEmail(approvedResult)}
                 disabled={emailSendingId === approvedResult.id}
                 className="btn btn-primary"
                 style={{
@@ -547,7 +568,7 @@ export default function SuperAdminPlanRequestsPage() {
                             <div>
                               <button
                                 type="button"
-                                onClick={() => handleSendEmail(req.id)}
+                                onClick={() => handleSendEmail(req)}
                                 disabled={emailSendingId === req.id}
                                 style={{
                                   padding: "7px 14px",

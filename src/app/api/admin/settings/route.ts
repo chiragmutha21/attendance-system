@@ -49,6 +49,7 @@ export async function POST(request: Request) {
             officeLatitude: latNum,
             officeLongitude: lngNum,
             officeRadiusMeters: radNum,
+            locationSaved: true,
           },
         });
         dbUpdated = true;

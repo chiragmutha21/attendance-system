@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import jwt, { type JwtPayload } from "jsonwebtoken";
-import { getAllPlanRequests, getAllPlanRequestsAsync, approvePlanRequest, rejectPlanRequest } from "@/lib/planRequests";
+import { getAllPlanRequestsAsync, approvePlanRequest, rejectPlanRequestAsync } from "@/lib/planRequests";
 
 async function isSuperAdminRequest() {
   const cookieStore = await cookies();
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
         item: result.item,
       });
     } else if (action === "reject") {
-      const result = rejectPlanRequest(requestId, reason);
+      const result = await rejectPlanRequestAsync(requestId, reason);
       if (!result.success) {
         return NextResponse.json({ error: result.error || "Rejection failed" }, { status: 400 });
       }

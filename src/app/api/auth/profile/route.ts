@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { getSupabaseServerClient } from "@/lib/supabaseServer";
-import { getLocalCompanies, findPlanRequestByEmail } from "@/lib/planRequests";
+import { getLocalCompanies, findPlanRequestByEmailAsync, isUuid } from "@/lib/planRequests";
 
 export async function GET(request: Request) {
   try {
@@ -34,24 +34,30 @@ export async function GET(request: Request) {
 
     // If an authenticated client admin has session or headers
     if (effectiveAdminEmail && effectiveAdminEmail !== "admin@example.com") {
-      const local = getLocalCompanies();
-      const planReq = findPlanRequestByEmail(effectiveAdminEmail);
-      let company = local.find((c) => c.adminEmail?.toLowerCase() === effectiveAdminEmail || (effectiveCompanyId && c.id === effectiveCompanyId));
+      const planReq = await findPlanRequestByEmailAsync(effectiveAdminEmail);
+      let company: any = null;
+
+      try {
+        company = await db.company.findFirst({
+          where: {
+            OR: [
+              { adminEmail: { equals: effectiveAdminEmail, mode: "insensitive" } },
+              ...(isUuid(effectiveCompanyId) ? [{ id: effectiveCompanyId }] : []),
+            ],
+          },
+        });
+      } catch (e) {}
 
       if (!company) {
-        try {
-          company = await db.company.findFirst({
-            where: {
-              OR: [
-                { adminEmail: effectiveAdminEmail },
-                ...(effectiveCompanyId ? [{ id: effectiveCompanyId }] : []),
-              ],
-            },
-          }) as any;
-        } catch (e) {}
+        const local = getLocalCompanies();
+        company = local.find(
+          (c) =>
+            (c.adminEmail && c.adminEmail.toLowerCase() === effectiveAdminEmail) ||
+            (effectiveCompanyId && c.id === effectiveCompanyId)
+        );
       }
 
-      const isOnboarded = !!((company as any)?.onboarded || planReq?.onboarded);
+      const isOnboarded = Boolean(company?.onboarded || planReq?.onboarded);
       const companyId = company?.id || planReq?.companyId || effectiveCompanyId;
       const companyName = company?.name || planReq?.companyName || "My Company";
 
@@ -212,35 +218,61 @@ export async function PUT(request: Request) {
       savePlanRequests(planRequests);
     }
 
-    // 3. Update in database if valid UUID
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const dbId = targetCompanyId && isUuid.test(targetCompanyId) ? targetCompanyId : (compIdx >= 0 && isUuid.test(local[compIdx].id) ? local[compIdx].id : null);
+    // 3. Update in database if valid UUID (or by adminEmail)
+    const dbId = isUuid(targetCompanyId)
+      ? targetCompanyId
+      : compIdx >= 0 && isUuid(local[compIdx].id)
+      ? local[compIdx].id
+      : null;
 
-    if (dbId) {
-      try {
-        const updateData: any = {};
-        if (name) updateData.name = name.trim();
-        if (adminName) updateData.adminName = adminName.trim();
-        if (adminPhone) updateData.adminPhone = adminPhone.trim();
-        if (address !== undefined) updateData.address = address.trim();
+    let dbUpdatedCompany: any = null;
+    try {
+      const updateData: any = {};
+      if (name) updateData.name = name.trim();
+      if (adminName) updateData.adminName = adminName.trim();
+      if (adminPhone) updateData.adminPhone = adminPhone.trim();
+      if (address !== undefined) updateData.address = address.trim();
+      if (attendanceMode) updateData.attendanceMode = attendanceMode;
 
-        await db.company.update({
+      if (dbId) {
+        dbUpdatedCompany = await db.company.update({
           where: { id: dbId },
           data: updateData,
         });
-
-        if (targetEmail) {
-          await db.adminUser.updateMany({
-            where: { email: targetEmail },
-            data: { name: adminName?.trim() },
+      } else if (targetEmail) {
+        const found = await db.company.findFirst({
+          where: { adminEmail: { equals: targetEmail, mode: "insensitive" } },
+        });
+        if (found) {
+          dbUpdatedCompany = await db.company.update({
+            where: { id: found.id },
+            data: updateData,
           });
         }
-      } catch (dbErr: any) {
-        console.warn("Database company update warning (saved locally):", dbErr.message);
       }
+
+      if (targetEmail) {
+        await db.adminUser.updateMany({
+          where: { email: { equals: targetEmail, mode: "insensitive" } },
+          data: { ...(adminName ? { name: adminName.trim() } : {}) },
+        });
+
+        await db.planRequest.updateMany({
+          where: { adminEmail: { equals: targetEmail, mode: "insensitive" } },
+          data: {
+            ...(name ? { companyName: name.trim() } : {}),
+            ...(adminName ? { adminName: adminName.trim() } : {}),
+            ...(adminPhone ? { adminPhone: adminPhone.trim() } : {}),
+            ...(address !== undefined ? { address: address.trim() } : {}),
+            ...(attendanceMode ? { attendanceMode } : {}),
+          },
+        });
+      }
+    } catch (dbErr: any) {
+      console.warn("Database company update warning (saved locally):", dbErr.message);
     }
 
-    const updatedComp = compIdx >= 0 ? local[compIdx] : null;
+    const updatedComp = dbUpdatedCompany || (compIdx >= 0 ? local[compIdx] : null);
 
     return NextResponse.json({
       success: true,

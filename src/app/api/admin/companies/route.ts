@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { companySchema, formatZodError } from "@/lib/validation";
 import { DEFAULT_COMPANY_ID, companySettingKey, ensureDefaultCompany, ensureAuthUser, defaultOfficeConfig } from "@/lib/tenant";
-import { getLocalCompanies, findPlanRequestByEmail } from "@/lib/planRequests";
+import { getLocalCompanies, findPlanRequestByEmailAsync, isUuid } from "@/lib/planRequests";
 import { cookies } from "next/headers";
 import jwt, { type JwtPayload } from "jsonwebtoken";
 import { getSupabaseServerClient } from "@/lib/supabaseServer";
@@ -27,20 +27,25 @@ export async function GET(request: Request) {
     const local = getLocalCompanies();
 
     const enrichCompany = (c: any) => {
-      const localComp = local.find((l) => l.id === c.id || (c.adminEmail && l.adminEmail && l.adminEmail.toLowerCase() === c.adminEmail.toLowerCase()));
-      const planReq = findPlanRequestByEmail(c.adminEmail || "");
+      const localComp = local.find(
+        (l) =>
+          l.id === c.id ||
+          (c.adminEmail && l.adminEmail && l.adminEmail.toLowerCase() === c.adminEmail.toLowerCase())
+      );
       const mode =
-        localComp?.attendanceMode ||
-        planReq?.attendanceMode ||
         c.attendanceMode ||
+        localComp?.attendanceMode ||
         ((c.subscription || "").toLowerCase().includes("without_photo")
           ? "without_photo"
           : "with_photo");
 
-      const lat = localComp?.officeLatitude ?? c.officeLatitude;
-      const lng = localComp?.officeLongitude ?? c.officeLongitude;
-      const rad = localComp?.officeRadiusMeters ?? c.officeRadiusMeters ?? 200;
-      const isSaved = localComp?.locationSaved === true || (lat !== null && lat !== undefined && !(lat === 28.6139 && (lng === 77.209 || lng === 77.2090)));
+      const lat = c.officeLatitude ?? localComp?.officeLatitude;
+      const lng = c.officeLongitude ?? localComp?.officeLongitude;
+      const rad = c.officeRadiusMeters ?? localComp?.officeRadiusMeters ?? 200;
+      const isSaved =
+        c.locationSaved === true ||
+        localComp?.locationSaved === true ||
+        (lat !== null && lat !== undefined && !(lat === 28.6139 && (lng === 77.209 || lng === 77.2090)));
 
       return {
         ...c,
@@ -110,25 +115,17 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: true, companies: [demoCompany] });
     }
 
-    // Retrieve matching companies from local store and database
+    // Retrieve matching companies from database first, merged with local store
     let matchingCompanies: any[] = [];
 
     if (effectiveEmail || effectiveCompanyId) {
-      // 1. Check local companies store
-      const localMatches = local.filter((c) => {
-        if (effectiveEmail && c.adminEmail && c.adminEmail.toLowerCase() === effectiveEmail) return true;
-        if (effectiveCompanyId && c.id === effectiveCompanyId) return true;
-        return false;
-      });
-      matchingCompanies.push(...localMatches);
-
-      // 2. Check Database companies
+      // 1. Check Database companies (primary)
       try {
         const dbMatches = await db.company.findMany({
           where: {
             OR: [
-              ...(effectiveEmail ? [{ adminEmail: effectiveEmail }] : []),
-              ...(effectiveCompanyId ? [{ id: effectiveCompanyId }] : []),
+              ...(effectiveEmail ? [{ adminEmail: { equals: effectiveEmail, mode: "insensitive" as const } }] : []),
+              ...(isUuid(effectiveCompanyId) ? [{ id: effectiveCompanyId }] : []),
             ],
           },
           include: {
@@ -138,23 +135,25 @@ export async function GET(request: Request) {
           },
           orderBy: { createdAt: "asc" },
         });
-
-        for (const dbComp of dbMatches) {
-          const existingIdx = matchingCompanies.findIndex((c) => c.id === dbComp.id);
-          if (existingIdx >= 0) {
-            matchingCompanies[existingIdx] = { ...matchingCompanies[existingIdx], ...dbComp };
-          } else {
-            matchingCompanies.push(dbComp);
-          }
-        }
+        matchingCompanies.push(...dbMatches);
       } catch (dbErr) {
         // Prisma error fallback
+      }
+
+      // 2. Fallback to local companies store if not in DB
+      if (matchingCompanies.length === 0) {
+        const localMatches = local.filter((c) => {
+          if (effectiveEmail && c.adminEmail && c.adminEmail.toLowerCase() === effectiveEmail) return true;
+          if (effectiveCompanyId && c.id === effectiveCompanyId) return true;
+          return false;
+        });
+        matchingCompanies.push(...localMatches);
       }
     }
 
     // If still no company found but we have a plan request for this email, provide the company representation
     if (matchingCompanies.length === 0 && effectiveEmail) {
-      const planReq = findPlanRequestByEmail(effectiveEmail);
+      const planReq = await findPlanRequestByEmailAsync(effectiveEmail);
       if (planReq) {
         matchingCompanies.push({
           id: planReq.companyId || `comp_${planReq.id}`,
