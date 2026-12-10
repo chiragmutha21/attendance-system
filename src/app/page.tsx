@@ -75,6 +75,17 @@ export default function Home() {
       return;
     }
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail.trim())) {
+      setFormError("Please enter a valid email address.");
+      return;
+    }
+
+    const phoneDigits = adminPhone.replace(/\D/g, "");
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      setFormError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+
     try {
       setSubmitting(true);
       const res = await fetch("/api/plan-requests", {

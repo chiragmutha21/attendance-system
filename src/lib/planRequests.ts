@@ -22,6 +22,146 @@ export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 export const isUuid = (val: unknown): val is string =>
   typeof val === "string" && UUID_REGEX.test(val.trim());
 
+export function normalizePhoneDigits(phone: string): string {
+  const digits = (phone || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+export function isValidEmailFormat(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((email || "").trim());
+}
+
+export function isValidPhoneFormat(phone: string): boolean {
+  const digits = (phone || "").replace(/\D/g, "");
+  return digits.length >= 10 && digits.length <= 15;
+}
+
+export class DuplicateRegistrationError extends Error {
+  statusCode = 409;
+  field: "email" | "mobile";
+  constructor(message: string, field: "email" | "mobile") {
+    super(message);
+    this.name = "DuplicateRegistrationError";
+    this.field = field;
+  }
+}
+
+/**
+ * Checks PostgreSQL (and local fallback if DB is unreachable) for duplicate
+ * email or mobile number across active/pending plan requests, companies, and admin users.
+ */
+export async function checkDuplicateRegistrationAsync(email: string, phone: string): Promise<{
+  duplicate: boolean;
+  field?: "email" | "mobile";
+  message?: string;
+}> {
+  const emailLower = (email || "").toLowerCase().trim();
+  const phoneLast10 = normalizePhoneDigits(phone);
+
+  try {
+    await ensurePlanRequestsSeeded();
+
+    // 1. Check duplicate Email in PlanRequest (pending or approved)
+    const existingReqByEmail = await db.planRequest.findFirst({
+      where: {
+        adminEmail: { equals: emailLower, mode: "insensitive" },
+        status: { in: ["pending", "approved"] },
+      },
+    });
+    if (existingReqByEmail) {
+      return {
+        duplicate: true,
+        field: "email",
+        message:
+          existingReqByEmail.status === "pending"
+            ? "This email already has a registration request pending approval. Please wait for confirmation."
+            : "This email is already registered. Please log in to your account or use a different email.",
+      };
+    }
+
+    // 2. Check duplicate Email in Company or AdminUser
+    const [existingCompByEmail, existingAdminByEmail] = await Promise.all([
+      db.company.findFirst({
+        where: { adminEmail: { equals: emailLower, mode: "insensitive" } },
+        select: { id: true },
+      }),
+      db.adminUser.findFirst({
+        where: { email: { equals: emailLower, mode: "insensitive" } },
+        select: { id: true },
+      }),
+    ]);
+
+    if (existingCompByEmail || existingAdminByEmail) {
+      return {
+        duplicate: true,
+        field: "email",
+        message: "This email is already registered. Please log in to your account or use a different email.",
+      };
+    }
+
+    // 3. Check duplicate Mobile Number across PlanRequest (pending/approved) and Company
+    if (phoneLast10.length >= 10) {
+      const [activeReqs, allCompanies] = await Promise.all([
+        db.planRequest.findMany({
+          where: { status: { in: ["pending", "approved"] } },
+          select: { adminPhone: true },
+        }),
+        db.company.findMany({
+          select: { adminPhone: true },
+        }),
+      ]);
+
+      const phoneTaken =
+        activeReqs.some((r) => normalizePhoneDigits(r.adminPhone) === phoneLast10) ||
+        allCompanies.some((c) => normalizePhoneDigits(c.adminPhone) === phoneLast10);
+
+      if (phoneTaken) {
+        return {
+          duplicate: true,
+          field: "mobile",
+          message: "This mobile number is already registered. Please use a different mobile number.",
+        };
+      }
+    }
+
+    return { duplicate: false };
+  } catch (err: any) {
+    console.warn("DB warning in checkDuplicateRegistrationAsync (using local fallback):", err.message);
+
+    // Local fallback check
+    const localReqs = getAllPlanRequests().filter((r) => r.status === "pending" || r.status === "approved");
+    const localComps = getLocalCompanies();
+
+    const emailMatch =
+      localReqs.find((r) => r.adminEmail.toLowerCase().trim() === emailLower) ||
+      localComps.find((c) => c.adminEmail && c.adminEmail.toLowerCase().trim() === emailLower);
+
+    if (emailMatch) {
+      return {
+        duplicate: true,
+        field: "email",
+        message: "This email is already registered. Please log in to your account or use a different email.",
+      };
+    }
+
+    if (phoneLast10.length >= 10) {
+      const phoneMatch =
+        localReqs.some((r) => normalizePhoneDigits(r.adminPhone) === phoneLast10) ||
+        localComps.some((c) => normalizePhoneDigits(c.adminPhone) === phoneLast10);
+
+      if (phoneMatch) {
+        return {
+          duplicate: true,
+          field: "mobile",
+          message: "This mobile number is already registered. Please use a different mobile number.",
+        };
+      }
+    }
+
+    return { duplicate: false };
+  }
+}
+
 function ensureStorageDir() {
   try {
     if (!fs.existsSync(PRIMARY_DATA_DIR)) {
@@ -617,15 +757,16 @@ export async function createPlanRequest(params: {
     updatedAt: nowIso,
   };
 
+  const duplicateCheck = await checkDuplicateRegistrationAsync(adminEmail, params.adminPhone);
+  if (duplicateCheck.duplicate) {
+    throw new DuplicateRegistrationError(
+      duplicateCheck.message || "Email or mobile number is already registered.",
+      duplicateCheck.field || "email"
+    );
+  }
+
   try {
     await ensurePlanRequestsSeeded();
-    // Remove older duplicate pending requests for the same email
-    await db.planRequest.deleteMany({
-      where: {
-        adminEmail: { equals: adminEmail, mode: "insensitive" },
-        status: "pending",
-      },
-    });
     const created = await db.planRequest.create({
       data: {
         id: newItem.id,

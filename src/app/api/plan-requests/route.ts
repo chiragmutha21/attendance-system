@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
-import { createPlanRequest, findPlanRequestByEmailAsync } from "@/lib/planRequests";
+import {
+  createPlanRequest,
+  DuplicateRegistrationError,
+  findPlanRequestByEmailAsync,
+  isValidEmailFormat,
+  isValidPhoneFormat,
+} from "@/lib/planRequests";
 
 export async function GET(request: Request) {
   try {
@@ -50,6 +56,20 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!isValidEmailFormat(adminEmail)) {
+      return NextResponse.json(
+        { error: "Please enter a valid email address." },
+        { status: 400 }
+      );
+    }
+
+    if (!isValidPhoneFormat(adminPhone)) {
+      return NextResponse.json(
+        { error: "Please enter a valid 10-digit mobile number." },
+        { status: 400 }
+      );
+    }
+
     const item = await createPlanRequest({
       planId: planId || "plan-a",
       adminName,
@@ -66,6 +86,12 @@ export async function POST(request: Request) {
       item,
     });
   } catch (err: any) {
+    if (err instanceof DuplicateRegistrationError) {
+      return NextResponse.json(
+        { error: err.message, field: err.field },
+        { status: 409 }
+      );
+    }
     console.error("Plan request error:", err);
     return NextResponse.json(
       { error: "Failed to submit plan request", details: err.message },

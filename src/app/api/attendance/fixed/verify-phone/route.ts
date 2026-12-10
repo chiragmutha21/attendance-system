@@ -41,64 +41,61 @@ export async function GET(request: Request) {
     const last10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
     const cleanPhoneWith91 = "+91" + last10;
 
-    // Lookup active employee by mobile number scoped to the requested company
+    // Lookup active employee by mobile number strictly scoped to the requested company
+    // Always query PostgreSQL FIRST (primary source of truth)
     let employee: any = null;
+    let dbQuerySucceeded = false;
 
-    // 1. First check local employees store for the exact target company
-    if (rawCompanyId) {
-      const localScoped = findLocalEmployeeByPhone(phone, rawCompanyId.trim());
-      if (localScoped && localScoped.status === "active") {
-        employee = localScoped;
-      }
-    }
-    if (!employee && resolvedCompanyId) {
-      const localScopedUuid = findLocalEmployeeByPhone(phone, resolvedCompanyId);
-      if (localScopedUuid && localScopedUuid.status === "active") {
-        employee = localScopedUuid;
-      }
-    }
+    const phoneOrClauses = [
+      { mobileNumber: cleanPhoneWith91 },
+      { mobileNumber: last10 },
+      { mobileNumber: `0${last10}` },
+      { mobileNumber: phone.trim() },
+      { mobileNumber: `+${digitsOnly}` },
+    ];
 
-    // 2. If not found in local store, query DB scoped to resolved company
-    if (!employee && resolvedCompanyId) {
+    if (rawCompanyId && rawCompanyId.trim()) {
+      // Strict company-scoped lookup: NEVER fall back to another company's employee
+      if (resolvedCompanyId) {
+        try {
+          employee = await db.employee.findFirst({
+            where: {
+              status: "active",
+              companyId: resolvedCompanyId,
+              OR: phoneOrClauses,
+            },
+          });
+          dbQuerySucceeded = true;
+        } catch (dbErr: any) {
+          console.warn("Database lookup encountered an issue:", dbErr?.message);
+        }
+      }
+
+      // Only check local employees store (strictly scoped to this company) if DB was unavailable or non-UUID
+      if (!employee && !dbQuerySucceeded) {
+        const localScoped =
+          (resolvedCompanyId && findLocalEmployeeByPhone(phone, resolvedCompanyId)) ||
+          findLocalEmployeeByPhone(phone, rawCompanyId.trim());
+        if (localScoped && localScoped.status === "active") {
+          employee = localScoped;
+        }
+      }
+    } else {
+      // No companyId in URL: query PostgreSQL first, then local fallback only if DB failed
       try {
         employee = await db.employee.findFirst({
           where: {
             status: "active",
-            companyId: resolvedCompanyId,
-            OR: [
-              { mobileNumber: cleanPhoneWith91 },
-              { mobileNumber: last10 },
-              { mobileNumber: `0${last10}` },
-              { mobileNumber: phone.trim() },
-              { mobileNumber: `+${digitsOnly}` },
-            ],
+            OR: phoneOrClauses,
           },
+          orderBy: { updatedAt: "desc" },
         });
-      } catch (dbErr: any) {
-        console.warn("Database lookup encountered an issue:", dbErr?.message);
-      }
-    }
-
-    // 3. If still not found and no specific company was requested (or not found in specified company)
-    if (!employee && !rawCompanyId) {
-      try {
-        employee = await db.employee.findFirst({
-          where: {
-            status: "active",
-            OR: [
-              { mobileNumber: cleanPhoneWith91 },
-              { mobileNumber: last10 },
-              { mobileNumber: `0${last10}` },
-              { mobileNumber: phone.trim() },
-              { mobileNumber: `+${digitsOnly}` },
-            ],
-          },
-        });
+        dbQuerySucceeded = true;
       } catch (dbErr: any) {
         console.warn("Database fallback lookup encountered an issue:", dbErr?.message);
       }
 
-      if (!employee) {
+      if (!employee && !dbQuerySucceeded) {
         const localEmp = findLocalEmployeeByPhone(phone);
         if (localEmp && localEmp.status === "active") {
           employee = localEmp;
@@ -106,17 +103,13 @@ export async function GET(request: Request) {
       }
     }
 
-    // 4. Last resort: check local employees store without company filter if employee not found yet
-    if (!employee) {
-      const localEmp = findLocalEmployeeByPhone(phone);
-      if (localEmp && localEmp.status === "active") {
-        employee = localEmp;
-      }
-    }
-
     if (!employee) {
       return NextResponse.json(
-        { error: "Employee mobile number not registered or inactive." },
+        {
+          error: rawCompanyId
+            ? "Employee mobile number not registered or inactive in this company."
+            : "Employee mobile number not registered or inactive.",
+        },
         { status: 404 }
       );
     }

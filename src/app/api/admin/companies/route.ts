@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { companySchema, formatZodError } from "@/lib/validation";
 import { DEFAULT_COMPANY_ID, companySettingKey, ensureDefaultCompany, ensureAuthUser, defaultOfficeConfig } from "@/lib/tenant";
-import { getLocalCompanies, findPlanRequestByEmailAsync, isUuid } from "@/lib/planRequests";
+import { getLocalCompanies, findPlanRequestByEmailAsync, isUuid, checkDuplicateRegistrationAsync } from "@/lib/planRequests";
 import { cookies } from "next/headers";
 import jwt, { type JwtPayload } from "jsonwebtoken";
 import { getSupabaseServerClient } from "@/lib/supabaseServer";
@@ -228,6 +228,15 @@ export async function POST(request: Request) {
       radius,
       address,
     } = parsed.data;
+
+    // Reject duplicate email or mobile number across existing companies / registrations
+    const duplicateCheck = await checkDuplicateRegistrationAsync(adminEmail, adminPhone);
+    if (duplicateCheck.duplicate) {
+      return NextResponse.json(
+        { error: duplicateCheck.message || "Email or mobile number is already registered.", field: duplicateCheck.field },
+        { status: 409 }
+      );
+    }
 
     // Ensure the admin exists in auth.users
     const authUserId = await ensureAuthUser(adminEmail);

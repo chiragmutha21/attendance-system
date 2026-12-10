@@ -38,10 +38,6 @@ export async function POST(request: Request) {
       const { getLocalEmployees } = await import("@/lib/localEmployees");
       const localList = getLocalEmployees(companyId);
       employee = localList.find((e) => e.employeeId === employeeId);
-      if (!employee) {
-        const allLocal = getLocalEmployees();
-        employee = allLocal.find((e) => e.employeeId === employeeId);
-      }
     }
 
     if (!employee || employee.status !== "active") {
