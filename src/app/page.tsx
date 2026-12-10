@@ -460,87 +460,285 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="pricing">
-              {/* Plan A */}
-              <div className="plan">
-                <h3>Plan A</h3>
-                <p className="mini">Up to 10 Employees</p>
-                <div className="price">
-                  ₹2,599 <small>/ year</small>
-                </div>
-                <div className="plan-tax-note">+ 18% GST (Total: ₹3,066.82/yr)</div>
-                <ul>
-                  <li><strong>Up to 10 employees capacity</strong></li>
-                  <li>QR-based IN / OUT terminal</li>
-                  <li>Registered mobile number matching</li>
-                  <li>Daily, Weekly &amp; Monthly Timesheets</li>
-                  <li>Work hours tracking per employee</li>
-                  <li>GPS location capture on every punch</li>
-                  <li>Attendance history &amp; CSV export</li>
-                  <li>Self-service admin onboarding</li>
-                </ul>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  onClick={() => openPlanModal("plan-a")}
+            {/* Unified Feature Comparison Matrix (All features same across plans — only Employee Capacity differs) */}
+            <div
+              style={{
+                background: "#ffffff",
+                border: "1px solid #dfe6f0",
+                borderRadius: "20px",
+                boxShadow: "0 16px 48px rgba(16, 33, 61, 0.06)",
+                overflow: "hidden",
+                marginTop: "28px",
+              }}
+            >
+              <div style={{ overflowX: "auto" }}>
+                <table
+                  style={{
+                    width: "100%",
+                    minWidth: "720px",
+                    borderCollapse: "collapse",
+                    textAlign: "left",
+                  }}
                 >
-                  Choose Plan A →
-                </button>
-              </div>
+                  <thead>
+                    <tr style={{ borderBottom: "1px solid #e2e8f0" }}>
+                      <th
+                        style={{
+                          padding: "28px 24px",
+                          width: "34%",
+                          verticalAlign: "bottom",
+                          background: "#f8fafc",
+                        }}
+                      >
+                        <div style={{ fontSize: "1.1rem", fontWeight: 800, color: "#10213d" }}>
+                          Compare Plans
+                        </div>
+                        <div style={{ fontSize: "0.82rem", fontWeight: 500, color: "#64748b", marginTop: "6px", lineHeight: 1.45 }}>
+                          Every plan includes all Presivox features — choose based on your team size.
+                        </div>
+                      </th>
 
-              {/* Plan B (Popular) */}
-              <div className="plan popular">
-                <span className="tag">Recommended</span>
-                <h3>Plan B</h3>
-                <p className="mini">Up to 50 Employees</p>
-                <div className="price">
-                  ₹11,999 <small>/ year</small>
-                </div>
-                <div className="plan-tax-note">+ 18% GST (Total: ₹14,158.82/yr)</div>
-                <ul>
-                  <li><strong>Up to 50 employees capacity</strong></li>
-                  <li>Everything in Plan A</li>
-                  <li>Optional selfie verification</li>
-                  <li>Auto-white background processing</li>
-                  <li>Priority email &amp; phone support</li>
-                  <li>Printable QR Standee generator</li>
-                  <li>Multi-shift duration tracking</li>
-                  <li>Assisted company onboarding</li>
-                </ul>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => openPlanModal("plan-b")}
-                >
-                  Choose Plan B →
-                </button>
-              </div>
+                      {/* Plan A Header */}
+                      <th
+                        style={{
+                          padding: "28px 20px",
+                          width: "22%",
+                          textAlign: "center",
+                          verticalAlign: "bottom",
+                          background: "#ffffff",
+                          borderLeft: "1px solid #f1f5f9",
+                        }}
+                      >
+                        <div style={{ fontSize: "1.15rem", fontWeight: 800, color: "#10213d" }}>Plan A</div>
+                        <div style={{ fontSize: "1.75rem", fontWeight: 900, color: "#10213d", marginTop: "8px", letterSpacing: "-0.5px" }}>
+                          ₹2,599 <span style={{ fontSize: "0.82rem", fontWeight: 500, color: "#64748b" }}>/ year</span>
+                        </div>
+                        <div style={{ fontSize: "0.73rem", fontWeight: 600, color: "#3566ec", marginTop: "4px" }}>
+                          + 18% GST (₹3,066.82/yr)
+                        </div>
+                      </th>
 
-              {/* Plan C */}
-              <div className="plan">
-                <h3>Plan C</h3>
-                <p className="mini">Unlimited Employees</p>
-                <div className="price">
-                  ₹21,999 <small>/ year</small>
-                </div>
-                <div className="plan-tax-note">+ 18% GST (Total: ₹25,958.82/yr)</div>
-                <ul>
-                  <li><strong>Unlimited employees capacity</strong></li>
-                  <li>Everything in Plan B</li>
-                  <li>Unlimited branch / department locations</li>
-                  <li>Bulk employee CSV import</li>
-                  <li>Dedicated account manager</li>
-                  <li>Full historical data archiving</li>
-                  <li>Custom QR terminal branding</li>
-                  <li>Direct phone &amp; priority SLA support</li>
-                </ul>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  onClick={() => openPlanModal("plan-c")}
-                >
-                  Choose Plan C →
-                </button>
+                      {/* Plan B Header (Recommended) */}
+                      <th
+                        style={{
+                          padding: "28px 20px",
+                          width: "22%",
+                          textAlign: "center",
+                          verticalAlign: "bottom",
+                          background: "#eff5ff",
+                          borderLeft: "2px solid #3566ec",
+                          borderRight: "2px solid #3566ec",
+                          borderTop: "3px solid #3566ec",
+                          position: "relative",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "inline-block",
+                            background: "#3566ec",
+                            color: "#ffffff",
+                            fontSize: "0.68rem",
+                            fontWeight: 800,
+                            letterSpacing: "0.7px",
+                            textTransform: "uppercase",
+                            padding: "4px 10px",
+                            borderRadius: "999px",
+                            marginBottom: "8px",
+                          }}
+                        >
+                          Recommended
+                        </div>
+                        <div style={{ fontSize: "1.15rem", fontWeight: 800, color: "#10213d" }}>Plan B</div>
+                        <div style={{ fontSize: "1.75rem", fontWeight: 900, color: "#10213d", marginTop: "8px", letterSpacing: "-0.5px" }}>
+                          ₹11,999 <span style={{ fontSize: "0.82rem", fontWeight: 500, color: "#64748b" }}>/ year</span>
+                        </div>
+                        <div style={{ fontSize: "0.73rem", fontWeight: 600, color: "#3566ec", marginTop: "4px" }}>
+                          + 18% GST (₹14,158.82/yr)
+                        </div>
+                      </th>
+
+                      {/* Plan C Header */}
+                      <th
+                        style={{
+                          padding: "28px 20px",
+                          width: "22%",
+                          textAlign: "center",
+                          verticalAlign: "bottom",
+                          background: "#ffffff",
+                          borderLeft: "1px solid #f1f5f9",
+                        }}
+                      >
+                        <div style={{ fontSize: "1.15rem", fontWeight: 800, color: "#10213d" }}>Plan C</div>
+                        <div style={{ fontSize: "1.75rem", fontWeight: 900, color: "#10213d", marginTop: "8px", letterSpacing: "-0.5px" }}>
+                          ₹21,999 <span style={{ fontSize: "0.82rem", fontWeight: 500, color: "#64748b" }}>/ year</span>
+                        </div>
+                        <div style={{ fontSize: "0.73rem", fontWeight: 600, color: "#3566ec", marginTop: "4px" }}>
+                          + 18% GST (₹25,958.82/yr)
+                        </div>
+                      </th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {/* Highlighted Employee Capacity Row */}
+                    <tr style={{ borderBottom: "1px solid #e2e8f0", background: "#f8fafc" }}>
+                      <td style={{ padding: "16px 24px", fontWeight: 750, fontSize: "0.94rem", color: "#10213d" }}>
+                        Employee Capacity
+                      </td>
+                      <td style={{ padding: "16px 20px", textAlign: "center", borderLeft: "1px solid #f1f5f9" }}>
+                        <span
+                          style={{
+                            display: "inline-block",
+                            padding: "6px 14px",
+                            borderRadius: "999px",
+                            background: "#eef2ff",
+                            color: "#1e3a8a",
+                            fontWeight: 800,
+                            fontSize: "0.84rem",
+                          }}
+                        >
+                          Up to 10 Employees
+                        </span>
+                      </td>
+                      <td
+                        style={{
+                          padding: "16px 20px",
+                          textAlign: "center",
+                          background: "#e8f0fe",
+                          borderLeft: "2px solid #3566ec",
+                          borderRight: "2px solid #3566ec",
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: "inline-block",
+                            padding: "6px 14px",
+                            borderRadius: "999px",
+                            background: "#3566ec",
+                            color: "#ffffff",
+                            fontWeight: 800,
+                            fontSize: "0.84rem",
+                          }}
+                        >
+                          Up to 50 Employees
+                        </span>
+                      </td>
+                      <td style={{ padding: "16px 20px", textAlign: "center", borderLeft: "1px solid #f1f5f9" }}>
+                        <span
+                          style={{
+                            display: "inline-block",
+                            padding: "6px 14px",
+                            borderRadius: "999px",
+                            background: "#ecfdf5",
+                            color: "#065f46",
+                            fontWeight: 800,
+                            fontSize: "0.84rem",
+                          }}
+                        >
+                          Unlimited Employees
+                        </span>
+                      </td>
+                    </tr>
+
+                    {/* Shared Feature Rows (Checked across all 3 plans) */}
+                    {[
+                      "Direct QR Check-In & Check-Out Terminal",
+                      "Registered Mobile Number Matching",
+                      "Optional Selfie Verification & Auto-White Background",
+                      "1-Tap Without-Photo Attendance Mode",
+                      "GPS Geofencing & Location Capture on Every Punch",
+                      "Multi-Branch Locations & Printable QR Standees",
+                      "Daily, Weekly & Monthly Timesheets + CSV Export",
+                      "Festival Calendar, Admin Portal & Priority Support",
+                    ].map((feature, idx) => (
+                      <tr
+                        key={feature}
+                        style={{
+                          borderBottom: "1px solid #f1f5f9",
+                          background: idx % 2 === 0 ? "#ffffff" : "#fcfdff",
+                        }}
+                      >
+                        <td style={{ padding: "14px 24px", fontSize: "0.9rem", fontWeight: 550, color: "#334155" }}>
+                          {feature}
+                        </td>
+                        {[0, 1, 2].map((colIdx) => (
+                          <td
+                            key={colIdx}
+                            style={{
+                              padding: "14px 20px",
+                              textAlign: "center",
+                              background: colIdx === 1 ? "#f4f8ff" : "transparent",
+                              borderLeft: colIdx === 1 ? "2px solid #3566ec" : "1px solid #f1f5f9",
+                              borderRight: colIdx === 1 ? "2px solid #3566ec" : undefined,
+                            }}
+                          >
+                            <span
+                              aria-label="Included"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                width: "26px",
+                                height: "26px",
+                                borderRadius: "50%",
+                                background: "#dcfce7",
+                                color: "#15803d",
+                              }}
+                            >
+                              <Check size={15} strokeWidth={3} />
+                            </span>
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+
+                    {/* Action Buttons Row */}
+                    <tr style={{ background: "#f8fafc" }}>
+                      <td style={{ padding: "22px 24px", fontSize: "0.82rem", color: "#64748b", fontWeight: 600 }}>
+                        Ready to get started? Select your plan →
+                      </td>
+                      <td style={{ padding: "22px 16px", textAlign: "center", borderLeft: "1px solid #f1f5f9" }}>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          onClick={() => openPlanModal("plan-a")}
+                          style={{ width: "100%", justifyContent: "center" }}
+                        >
+                          Choose Plan A →
+                        </button>
+                      </td>
+                      <td
+                        style={{
+                          padding: "22px 16px",
+                          textAlign: "center",
+                          background: "#eff5ff",
+                          borderLeft: "2px solid #3566ec",
+                          borderRight: "2px solid #3566ec",
+                          borderBottom: "3px solid #3566ec",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => openPlanModal("plan-b")}
+                          style={{ width: "100%", justifyContent: "center" }}
+                        >
+                          Choose Plan B →
+                        </button>
+                      </td>
+                      <td style={{ padding: "22px 16px", textAlign: "center", borderLeft: "1px solid #f1f5f9" }}>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          onClick={() => openPlanModal("plan-c")}
+                          style={{ width: "100%", justifyContent: "center" }}
+                        >
+                          Choose Plan C →
+                        </button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             </div>
 
