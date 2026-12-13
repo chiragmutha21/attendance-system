@@ -750,6 +750,36 @@ function CheckInContent() {
               </div>
             )}
 
+            {/* Mode-Specific Employee Privacy Notice (before camera/GPS permissions) */}
+            <div style={{
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+              borderRadius: "10px",
+              padding: "10px 12px",
+              fontSize: "0.76rem",
+              color: "#475569",
+              textAlign: "left",
+              lineHeight: 1.45,
+            }}>
+              {company?.attendanceMode === "without_photo" ? (
+                <>
+                  <strong>Privacy Notice:</strong> Your mobile number and GPS location are captured only when marking check-in. Camera is not accessed.{" "}
+                </>
+              ) : (
+                <>
+                  <strong>Privacy Notice:</strong> Your GPS location and (where photo mode is enabled) live photograph for facial verification are captured during check-in.{" "}
+                </>
+              )}
+              <a
+                href="/employee-privacy-notice"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "#2563eb", fontWeight: 700, textDecoration: "underline" }}
+              >
+                Employee Privacy Notice
+              </a>
+            </div>
+
             <button
               type="submit"
               className="btn btn-primary"

@@ -68,6 +68,7 @@ export default function EmployeeRegistry() {
   // Photo states
   const [formImagePreview, setFormImagePreview] = useState<string | null>(null);
   const [formImageBase64, setFormImageBase64] = useState<string | null>(null);
+  const [formNoticeProvided, setFormNoticeProvided] = useState(false);
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -226,6 +227,7 @@ export default function EmployeeRegistry() {
     setFormStatus("active");
     setFormImagePreview(null);
     setFormImageBase64(null);
+    setFormNoticeProvided(false);
     setFormErrors({});
     setSelectedBranches(branches.length === 1 ? [branches[0].id] : []);
     setModalOpen(true);
@@ -242,6 +244,7 @@ export default function EmployeeRegistry() {
     setFormStatus(emp.status);
     setFormImagePreview(emp.registeredFaceImage || null);
     setFormImageBase64(null);
+    setFormNoticeProvided(Boolean((emp as any).employeeNoticeProvidedAt));
     setFormErrors({});
     setSelectedBranches(emp.assignedBranchIds || []);
     setModalOpen(true);
@@ -309,11 +312,16 @@ export default function EmployeeRegistry() {
         status: formStatus,
         registeredFaceImage: formImageBase64 || undefined, // only send if a new image has been selected
         assignedBranchIds: selectedBranches,
+        employeeNoticeProvided: formNoticeProvided,
       };
 
+      const adminEmailStored = typeof window !== "undefined" ? (localStorage.getItem("adminEmail") || "") : "";
       const res = await fetch(url, {
         method,
-        headers: companyHeaders(),
+        headers: {
+          ...companyHeaders(),
+          ...(adminEmailStored ? { "x-admin-email": adminEmailStored } : {}),
+        },
         body: JSON.stringify(payload),
       });
 
@@ -794,6 +802,39 @@ export default function EmployeeRegistry() {
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
                 </select>
+              </div>
+
+              {/* Employee Privacy Notice Info & Delivery Record */}
+              <div style={{
+                background: "#eef4ff",
+                border: "1px solid #c7d8fe",
+                borderRadius: "10px",
+                padding: "12px 14px",
+                fontSize: "0.82rem",
+                color: "#1e3a8a",
+                lineHeight: 1.45,
+                marginTop: "6px",
+              }}>
+                <p style={{ margin: "0 0 8px" }}>
+                  Employee information (name, mobile number, attendance timestamps, GPS location, and optional photograph) will be processed strictly for attendance management.{" "}
+                  <a
+                    href="/employee-privacy-notice"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "#2563eb", fontWeight: 700, textDecoration: "underline" }}
+                  >
+                    View Employee Privacy Notice (v1.0)
+                  </a>
+                </p>
+                <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", cursor: "pointer", fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={formNoticeProvided}
+                    onChange={(e) => setFormNoticeProvided(e.target.checked)}
+                    style={{ marginTop: "3px", flexShrink: 0 }}
+                  />
+                  <span>Record that the Employee Privacy Notice (v1.0) has been provided to this employee.</span>
+                </label>
               </div>
 
               <div style={{ display: "flex", gap: "12px", marginTop: "16px" }}>

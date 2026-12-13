@@ -11,6 +11,7 @@ import {
   findPlanRequestByEmailAsync,
   isUuid
 } from "@/lib/planRequests";
+import { recordPolicyAcceptances } from "@/lib/policyAcceptance";
 
 export async function POST(request: Request) {
   try {
@@ -51,6 +52,13 @@ export async function POST(request: Request) {
 
     if (!email) {
       return NextResponse.json({ error: "Admin email is required to complete onboarding" }, { status: 400 });
+    }
+
+    if (body.organizationDeclarationAccepted !== true) {
+      return NextResponse.json(
+        { error: "Organization privacy & lawful basis declaration must be confirmed before completing setup." },
+        { status: 400 }
+      );
     }
 
     const {
@@ -243,6 +251,22 @@ export async function POST(request: Request) {
       };
       savePlanRequests(planRequests);
     }
+
+    // Record append-only organization lawful-basis declaration
+    await recordPolicyAcceptances({
+      companyId: targetCompanyId,
+      planRequestId: existingPlanReq?.id || null,
+      userId: authUserId || null,
+      actorEmail: email,
+      acceptanceSource: "company_onboarding",
+      request,
+      entries: [
+        {
+          policyType: "organization_lawful_basis_declaration",
+          acceptanceType: "organization_declaration",
+        },
+      ],
+    });
 
     const response = NextResponse.json({
       success: true,

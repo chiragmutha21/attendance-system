@@ -6,6 +6,7 @@ import {
   isValidEmailFormat,
   isValidPhoneFormat,
 } from "@/lib/planRequests";
+import { recordPolicyAcceptances } from "@/lib/policyAcceptance";
 
 export async function GET(request: Request) {
   try {
@@ -47,7 +48,16 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { planId, adminName, adminEmail, adminPhone, companyName, address, attendanceMode } = body;
+    const {
+      planId,
+      adminName,
+      adminEmail,
+      adminPhone,
+      companyName,
+      address,
+      attendanceMode,
+      policyAcceptances,
+    } = body;
 
     if (!adminName || !adminEmail || !adminPhone || !companyName) {
       return NextResponse.json(
@@ -70,6 +80,24 @@ export async function POST(request: Request) {
       );
     }
 
+    // Backend validation of mandatory legal acceptances
+    if (
+      !policyAcceptances ||
+      policyAcceptances.termsAndConditions !== true ||
+      policyAcceptances.refundPolicy !== true ||
+      policyAcceptances.dataProcessingAgreement !== true ||
+      policyAcceptances.privacyPolicyAcknowledged !== true ||
+      policyAcceptances.authorizedRepresentative !== true
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "All legal agreements (Terms & Conditions, Cancellation & Refund Policy, Data Processing Agreement), Privacy Policy acknowledgment, and organization authorization declaration must be accepted before submitting.",
+        },
+        { status: 400 }
+      );
+    }
+
     const item = await createPlanRequest({
       planId: planId || "plan-a",
       adminName,
@@ -78,6 +106,21 @@ export async function POST(request: Request) {
       companyName,
       address: address || "",
       attendanceMode: attendanceMode || "with_photo",
+    });
+
+    // Append-only policy acceptance audit records
+    await recordPolicyAcceptances({
+      planRequestId: item.id,
+      actorEmail: item.adminEmail,
+      acceptanceSource: "plan_request",
+      request,
+      entries: [
+        { policyType: "terms_and_conditions", acceptanceType: "explicit_acceptance" },
+        { policyType: "refund_policy", acceptanceType: "explicit_acceptance" },
+        { policyType: "data_processing_agreement", acceptanceType: "explicit_acceptance" },
+        { policyType: "privacy_policy", acceptanceType: "privacy_acknowledgment" },
+        { policyType: "organization_authorization_declaration", acceptanceType: "authorization_declaration" },
+      ],
     });
 
     return NextResponse.json({

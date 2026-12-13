@@ -180,6 +180,8 @@ export async function POST(request: Request) {
     }
 
     let branchIds = parsed.data.assignedBranchIds || [];
+    const noticeProvided = body.employeeNoticeProvided === true;
+    const noticeProvidedBy = request.headers.get("x-admin-email")?.toLowerCase().trim() || "company_admin";
 
     // Try DB creation
     let dbEmployee = null;
@@ -195,6 +197,13 @@ export async function POST(request: Request) {
           status,
           registeredFaceImage: uploadedImageUrl || "",
           assignedBranchIds: branchIds,
+          ...(noticeProvided
+            ? {
+                employeeNoticeVersion: "1.0",
+                employeeNoticeProvidedAt: new Date(),
+                employeeNoticeProvidedBy: noticeProvidedBy,
+              }
+            : {}),
         },
       });
     } catch (dbErr: any) {
@@ -310,6 +319,9 @@ export async function PUT(request: Request) {
           return NextResponse.json({ error: "Employee not found in this company." }, { status: 404 });
         }
 
+        const noticeProvided = body.employeeNoticeProvided === true;
+        const noticeProvidedBy = request.headers.get("x-admin-email")?.toLowerCase().trim() || "company_admin";
+
         updatedEmployee = await db.employee.update({
           where: { id },
           data: {
@@ -321,6 +333,13 @@ export async function PUT(request: Request) {
             status,
             assignedBranchIds: branchIds,
             ...(uploadedImageUrl !== undefined ? { registeredFaceImage: uploadedImageUrl } : {}),
+            ...(noticeProvided && !existing.employeeNoticeProvidedAt
+              ? {
+                  employeeNoticeVersion: "1.0",
+                  employeeNoticeProvidedAt: new Date(),
+                  employeeNoticeProvidedBy: noticeProvidedBy,
+                }
+              : {}),
           },
         });
       } catch (dbErr: any) {
@@ -356,7 +375,7 @@ export async function PUT(request: Request) {
         saveLocalEmployees(allLocal);
         if (!updatedEmployee) updatedEmployee = allLocal[idx];
       }
-    } catch {}
+    } catch { }
 
     if (!updatedEmployee) {
       return NextResponse.json({ error: "Employee record not found." }, { status: 404 });
@@ -402,7 +421,7 @@ export async function DELETE(request: Request) {
         saveLocalEmployees(filtered);
         deleted = true;
       }
-    } catch {}
+    } catch { }
 
     if (!deleted) {
       return NextResponse.json({ error: "Employee not found." }, { status: 404 });

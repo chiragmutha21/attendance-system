@@ -79,9 +79,12 @@ model Employee {
   addedByAuthId       String?         @map("added_by_auth_id") @db.Uuid
   createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime        @default(now()) @map("updated_at") @db.Timestamptz(6)
-  adminUser           AdminUser?      @relation(fields: [addedByAuthId], references: [id], onUpdate: NoAction)
-  company             Company         @relation(fields: [companyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  assignedBranchIds   String[]        @default([])
+  adminUser                AdminUser?      @relation(fields: [addedByAuthId], references: [id], onUpdate: NoAction)
+  company                  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  assignedBranchIds        String[]        @default([])
+  employeeNoticeVersion    String?         @map("employee_notice_version")
+  employeeNoticeProvidedAt DateTime?       @map("employee_notice_provided_at") @db.Timestamptz(6)
+  employeeNoticeProvidedBy String?         @map("employee_notice_provided_by")
 
   @@unique([companyId, employeeId])
   @@unique([companyId, mobileNumber])
@@ -190,6 +193,28 @@ model PlanRequest {
   @@index([adminEmail], map: "idx_plan_requests_admin_email")
   @@index([companyId], map: "idx_plan_requests_company_id")
   @@map("plan_requests")
+  @@schema("public")
+}
+
+model PolicyAcceptance {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId         String?  @map("company_id")
+  planRequestId     String?  @map("plan_request_id")
+  userId            String?  @map("user_id")
+  actorEmail        String?  @map("actor_email")
+  policyType        String   @map("policy_type")
+  policyVersion     String   @map("policy_version")
+  policyContentHash String   @map("policy_content_hash")
+  acceptedAt        DateTime @default(now()) @map("accepted_at") @db.Timestamptz(6)
+  acceptanceSource  String   @map("acceptance_source")
+  acceptanceType    String   @map("acceptance_type")
+  ipAddress         String?  @map("ip_address")
+  userAgent         String?  @map("user_agent")
+
+  @@index([companyId], map: "idx_policy_acceptances_company_id")
+  @@index([planRequestId], map: "idx_policy_acceptances_plan_request_id")
+  @@index([policyType], map: "idx_policy_acceptances_policy_type")
+  @@map("policy_acceptances")
   @@schema("public")
 }
 

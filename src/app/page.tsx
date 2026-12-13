@@ -37,6 +37,12 @@ export default function Home() {
   const [address, setAddress] = useState("");
   const [attendanceMode, setAttendanceMode] = useState<"with_photo" | "without_photo">("with_photo");
   const [formError, setFormError] = useState("");
+  // Mandatory legal policy acceptances (all unchecked by default)
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [acceptRefund, setAcceptRefund] = useState(false);
+  const [acceptDpa, setAcceptDpa] = useState(false);
+  const [acknowledgePrivacy, setAcknowledgePrivacy] = useState(false);
+  const [confirmAuthorized, setConfirmAuthorized] = useState(false);
 
   // Auto-fetch previously stored details if available
   useEffect(() => {
@@ -62,6 +68,11 @@ export default function Home() {
     setSelectedPlan(plan);
     setFormError("");
     setSuccessMessage(false);
+    setAcceptTerms(false);
+    setAcceptRefund(false);
+    setAcceptDpa(false);
+    setAcknowledgePrivacy(false);
+    setConfirmAuthorized(false);
     setModalOpen(true);
   };
 
@@ -86,6 +97,11 @@ export default function Home() {
       return;
     }
 
+    if (!acceptTerms || !acceptRefund || !acceptDpa || !acknowledgePrivacy || !confirmAuthorized) {
+      setFormError("Please accept the Terms & Conditions, Refund Policy, Data Processing Agreement, Privacy Policy acknowledgment, and authorization declaration to continue.");
+      return;
+    }
+
     try {
       setSubmitting(true);
       const res = await fetch("/api/plan-requests", {
@@ -99,6 +115,13 @@ export default function Home() {
           companyName,
           address,
           attendanceMode,
+          policyAcceptances: {
+            termsAndConditions: acceptTerms,
+            refundPolicy: acceptRefund,
+            dataProcessingAgreement: acceptDpa,
+            privacyPolicyAcknowledged: acknowledgePrivacy,
+            authorizedRepresentative: confirmAuthorized,
+          },
         }),
       });
 
@@ -834,22 +857,102 @@ export default function Home() {
       </main>
 
       {/* Footer */}
-      <footer>
-        <div className="wrap foot">
-          <div>
-            <strong>PRESIVOX</strong> · Verified Presence. Simplified.
+      <footer style={{ background: "#ffffff", borderTop: "1px solid #dfe6f0", padding: "36px 0 28px" }}>
+        <div className="wrap" style={{ display: "flex", flexDirection: "column", gap: "22px" }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              gap: "24px",
+              alignItems: "flex-start",
+            }}
+          >
+            <div style={{ maxWidth: "420px" }}>
+              <div style={{ fontWeight: 850, fontSize: "1rem", color: "#10213d" }}>
+                PRESIVOX · Verified Presence. Simplified.
+              </div>
+              <p style={{ fontSize: "0.84rem", color: "#64748b", margin: "8px 0 6px", lineHeight: 1.55 }}>
+                Legal Entity: <strong style={{ color: "#334155" }}>Solution Planets</strong>
+                <br />
+                6, Naresh Smruti, S L Road, Tambenagar, Mulund West, Mumbai - 400080, India
+              </p>
+              <div style={{ fontSize: "0.84rem", color: "#64748b" }}>
+                Support &amp; Privacy Contact:{" "}
+                <a
+                  href="mailto:info@solutionplanets.com"
+                  style={{ color: "var(--blue, #3566ec)", fontWeight: 700, textDecoration: "underline" }}
+                >
+                  info@solutionplanets.com
+                </a>
+              </div>
+            </div>
+
+            <div>
+              <div
+                style={{
+                  fontSize: "0.76rem",
+                  fontWeight: 800,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.7px",
+                  color: "#64748b",
+                  marginBottom: "10px",
+                }}
+              >
+                Legal &amp; Compliance
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "10px 18px",
+                  fontSize: "0.86rem",
+                  maxWidth: "520px",
+                }}
+              >
+                <Link href="/terms-and-conditions" style={{ color: "#10213d", fontWeight: 650, textDecoration: "none" }}>
+                  Terms &amp; Conditions
+                </Link>
+                <Link href="/privacy-policy" style={{ color: "#10213d", fontWeight: 650, textDecoration: "none" }}>
+                  Privacy Policy
+                </Link>
+                <Link href="/refund-policy" style={{ color: "#10213d", fontWeight: 650, textDecoration: "none" }}>
+                  Cancellation &amp; Refund Policy
+                </Link>
+                <Link href="/data-processing-agreement" style={{ color: "#10213d", fontWeight: 650, textDecoration: "none" }}>
+                  Data Processing Agreement
+                </Link>
+                <Link href="/employee-privacy-notice" style={{ color: "#10213d", fontWeight: 650, textDecoration: "none" }}>
+                  Employee Privacy Notice
+                </Link>
+              </div>
+            </div>
           </div>
-          <div>© 2026 Presivox · All rights reserved</div>
-          <div className="foot-product-line">
-            A Product of{" "}
-            <a
-              href="https://www.solutionplanets.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: "var(--blue, #2563eb)", textDecoration: "underline", textUnderlineOffset: "3px", fontWeight: 700 }}
-            >
-              Solution Planets
-            </a>
+
+          <div
+            style={{
+              borderTop: "1px solid #eef2f7",
+              paddingTop: "16px",
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              gap: "10px",
+              fontSize: "0.82rem",
+              color: "#64748b",
+            }}
+          >
+            <div>© 2026 Presivox · All rights reserved</div>
+            <div className="foot-product-line">
+              A Product of{" "}
+              <a
+                href="https://www.solutionplanets.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "var(--blue, #2563eb)", textDecoration: "underline", textUnderlineOffset: "3px", fontWeight: 700 }}
+              >
+                Solution Planets
+              </a>
+            </div>
           </div>
         </div>
       </footer>
@@ -966,6 +1069,18 @@ export default function Home() {
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", marginBottom: "6px" }}>
+                    <span style={{ color: "var(--muted)" }}>Validity:</span>
+                    <span style={{ fontWeight: "700" }}>12 Months (Annual Subscription)</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", marginBottom: "6px" }}>
+                    <span style={{ color: "var(--muted)" }}>Employee Limit:</span>
+                    <span style={{ fontWeight: "700" }}>
+                      {selectedPlan.employeeLimit >= 999990
+                        ? "Unlimited Employees"
+                        : `Up to ${selectedPlan.employeeLimit} Employees`}
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", marginBottom: "6px" }}>
                     <span style={{ color: "var(--muted)" }}>Annual Subscription:</span>
                     <span style={{ fontWeight: "700" }}>₹{selectedPlan.basePrice.toLocaleString("en-IN")}</span>
                   </div>
@@ -1073,6 +1188,109 @@ export default function Home() {
                       <option value="with_photo">With Photo (Selfie + Auto-White Background)</option>
                       <option value="without_photo">Without Photo (Mobile Number + GPS Only)</option>
                     </select>
+                  </div>
+
+                  {/* Mandatory Legal & Privacy Acceptances */}
+                  <div
+                    style={{
+                      background: "#f8fafc",
+                      border: "1px solid #dfe6f0",
+                      borderRadius: "12px",
+                      padding: "14px",
+                      marginTop: "12px",
+                      marginBottom: "14px",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "10px",
+                      fontSize: "12.5px",
+                      color: "#334155",
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <div style={{ fontWeight: 750, color: "#10213d", fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
+                      Legal Agreements &amp; Declarations (Required)
+                    </div>
+
+                    <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={acceptTerms}
+                        onChange={(e) => setAcceptTerms(e.target.checked)}
+                        required
+                        style={{ marginTop: "3px", flexShrink: 0 }}
+                      />
+                      <span>
+                        I accept the{" "}
+                        <a href="/terms-and-conditions" target="_blank" rel="noopener noreferrer" style={{ color: "var(--blue)", fontWeight: 700, textDecoration: "underline" }}>
+                          Terms &amp; Conditions
+                        </a>{" "}
+                        (v1.0).
+                      </span>
+                    </label>
+
+                    <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={acceptRefund}
+                        onChange={(e) => setAcceptRefund(e.target.checked)}
+                        required
+                        style={{ marginTop: "3px", flexShrink: 0 }}
+                      />
+                      <span>
+                        I accept the{" "}
+                        <a href="/refund-policy" target="_blank" rel="noopener noreferrer" style={{ color: "var(--blue)", fontWeight: 700, textDecoration: "underline" }}>
+                          Cancellation &amp; Refund Policy
+                        </a>{" "}
+                        (v1.0).
+                      </span>
+                    </label>
+
+                    <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={acceptDpa}
+                        onChange={(e) => setAcceptDpa(e.target.checked)}
+                        required
+                        style={{ marginTop: "3px", flexShrink: 0 }}
+                      />
+                      <span>
+                        I accept the{" "}
+                        <a href="/data-processing-agreement" target="_blank" rel="noopener noreferrer" style={{ color: "var(--blue)", fontWeight: 700, textDecoration: "underline" }}>
+                          Data Processing Agreement
+                        </a>{" "}
+                        (v1.0).
+                      </span>
+                    </label>
+
+                    <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={acknowledgePrivacy}
+                        onChange={(e) => setAcknowledgePrivacy(e.target.checked)}
+                        required
+                        style={{ marginTop: "3px", flexShrink: 0 }}
+                      />
+                      <span>
+                        I acknowledge that I have read the{" "}
+                        <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" style={{ color: "var(--blue)", fontWeight: 700, textDecoration: "underline" }}>
+                          Privacy Policy
+                        </a>{" "}
+                        (v1.0).
+                      </span>
+                    </label>
+
+                    <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={confirmAuthorized}
+                        onChange={(e) => setConfirmAuthorized(e.target.checked)}
+                        required
+                        style={{ marginTop: "3px", flexShrink: 0 }}
+                      />
+                      <span>
+                        I confirm that I am authorized to register this organization and enter into this agreement on its behalf.
+                      </span>
+                    </label>
                   </div>
 
                   <button

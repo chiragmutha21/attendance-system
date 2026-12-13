@@ -30,6 +30,7 @@ function OnboardingContent() {
   const [attendanceMode, setAttendanceMode] = useState<"with_photo" | "without_photo">("with_photo");
   const [geofenceMode, setGeofenceMode] = useState<"strict" | "flexible">("strict");
   const [shiftStandard, setShiftStandard] = useState("8_hours");
+  const [orgDeclarationAccepted, setOrgDeclarationAccepted] = useState(false);
 
   // Keep location coordinates internally with reliable defaults (removed from form UI)
   const [latitude] = useState("28.6139");
@@ -142,6 +143,12 @@ function OnboardingContent() {
       return;
     }
 
+    if (!orgDeclarationAccepted) {
+      setError("Please confirm the organization privacy & lawful basis declaration before completing setup.");
+      setLoading(false);
+      return;
+    }
+
     try {
       const supabase = getSupabaseBrowserClient();
       let accessToken = "";
@@ -181,6 +188,7 @@ function OnboardingContent() {
           attendanceMode,
           geofenceMode,
           shiftStandard,
+          organizationDeclarationAccepted: orgDeclarationAccepted,
         }),
       });
 
@@ -496,6 +504,37 @@ function OnboardingContent() {
                     <option value="9_hours">Standard 9 Hours / Day</option>
                     <option value="flexible">Flexible Timing</option>
                   </select>
+                </div>
+
+                {/* Organization Privacy & Lawful Basis Declaration */}
+                <div style={{
+                  background: "#eef4ff",
+                  border: "1px solid #c7d8fe",
+                  borderRadius: "10px",
+                  padding: "12px 14px",
+                  fontSize: "0.8rem",
+                  color: "#1e3a8a",
+                  lineHeight: 1.45,
+                }}>
+                  <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={orgDeclarationAccepted}
+                      onChange={(e) => setOrgDeclarationAccepted(e.target.checked)}
+                      required
+                      style={{ marginTop: "3px", flexShrink: 0 }}
+                    />
+                    <span>
+                      <strong>Organization Declaration (Required):</strong> I confirm on behalf of the organization that employees will be informed about attendance-related personal information processing (including location and optional photograph/facial verification) and that the organization has an appropriate lawful basis under applicable law.{" "}
+                      <a href="/employee-privacy-notice" target="_blank" rel="noopener noreferrer" style={{ color: "#2563eb", fontWeight: 700, textDecoration: "underline" }}>
+                        Employee Privacy Notice
+                      </a>{" "}
+                      ·{" "}
+                      <a href="/privacy-policy" target="_blank" rel="noopener noreferrer" style={{ color: "#2563eb", fontWeight: 700, textDecoration: "underline" }}>
+                        Privacy Policy
+                      </a>
+                    </span>
+                  </label>
                 </div>
               </div>
 
