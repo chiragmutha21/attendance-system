@@ -19,7 +19,7 @@ interface Company {
 }
 
 interface SidebarProps {
-  activeKey: "dashboard" | "checkin" | "checkout" | "attendance" | "employees" | "sandbox" | "festivals" | "superadmin" | "company-admin" | "credentials" | "branches" | "company-logos" | "qr" | "timesheet" | "plan-requests" | "profile";
+  activeKey: "dashboard" | "checkin" | "checkout" | "attendance" | "employees" | "sandbox" | "festivals" | "superadmin" | "company-admin" | "credentials" | "branches" | "company-logos" | "qr" | "timesheet" | "plan-requests" | "profile" | "privacy";
   onCompanyChange?: (companyId: string) => void;
   isSuperAdmin?: boolean;
 }
@@ -148,6 +148,7 @@ export default function Sidebar({ activeKey, onCompanyChange, isSuperAdmin }: Si
     { key: "attendance", href: "/admin/attendance", icon: <CalendarDays size={18} />, label: "Check Attendance" },
     { key: "employees", href: "/admin/employees", icon: <Users size={18} />, label: "Employee Registry" },
     { key: "festivals", href: "/admin/festivals", icon: <Gift size={18} />, label: "Festivals" },
+    { key: "privacy", href: "/admin/privacy", icon: <ShieldCheck size={18} />, label: "Privacy & Data" },
     { key: "credentials", href: "/admin/credentials", icon: <KeyRound size={18} />, label: "Credentials" },
   ];
 
