@@ -22,11 +22,10 @@ export interface AuthenticatedSession {
 
 function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET?.trim();
-  if (secret) return secret;
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("JWT_SECRET environment variable is required in production.");
+  if (!secret) {
+    throw new Error("JWT_SECRET environment variable must be configured.");
   }
-  return "dev-only-unsigned-fallback-secret";
+  return secret;
 }
 
 export function computePasswordVersion(storedHash?: string | null): string | null {
@@ -43,14 +42,6 @@ export function getConfiguredSuperAdminCredentials(): {
 
   if (envEmail && envPass) {
     return { email: envEmail, password: envPass };
-  }
-
-  // Only allow default credentials in non-production environments
-  if (process.env.NODE_ENV !== "production") {
-    return {
-      email: envEmail || "presivox@gmail.com",
-      password: envPass || "superadmin123",
-    };
   }
 
   return null;

@@ -55,34 +55,7 @@ export async function POST(request: Request) {
       return response;
     }
 
-    // 2. Demo Admin Account (strictly disabled in production)
-    if (process.env.NODE_ENV !== "production" && emailLower === "admin@example.com") {
-      if (password !== "admin123") {
-        return NextResponse.json({ error: "Invalid password for Demo Admin" }, { status: 401 });
-      }
-
-      resetRateLimit(rateKey);
-      const demoCompanyId = "00000000-0000-0000-0000-000000000000";
-      const response = NextResponse.json({
-        success: true,
-        email: emailLower,
-        role: "ADMIN",
-        companyId: demoCompanyId,
-        planId: "plan-a",
-        employeeLimit: 25,
-        localSession: true,
-      });
-
-      setSignedSessionCookie(response, {
-        email: emailLower,
-        role: "ADMIN",
-        companyId: demoCompanyId,
-      });
-
-      return response;
-    }
-
-    // 3. Authoritative PostgreSQL lookup (never fall back to stale local JSON in production)
+    // 2. Authoritative PostgreSQL lookup (never fall back to stale local JSON in production)
     let adminUser = null;
     let dbCompany = null;
     let planReq = null;
@@ -178,7 +151,7 @@ export async function POST(request: Request) {
                 data: { generatedPassword: upgradedHash },
               });
             }
-          } catch {}
+          } catch { }
         }
       }
 
