@@ -1,28 +1,14 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import jwt, { type JwtPayload } from "jsonwebtoken";
 import { getAllPlanRequestsAsync, approvePlanRequest, rejectPlanRequestAsync, sanitizePlanRequestForClient } from "@/lib/planRequests";
+import { getAuthenticatedSession } from "@/lib/authSession";
 
-async function isSuperAdminRequest() {
-  const cookieStore = await cookies();
-  const local = cookieStore.get("local_admin_session")?.value;
-  if (local === "superadmin") return true;
-
-  const token = cookieStore.get("super_admin_session")?.value || "";
-  if (!token) return false;
-  try {
-    const secret = process.env.JWT_SECRET || "local-super-admin-secret";
-    const payload = jwt.verify(token, secret) as JwtPayload;
-    return payload.role === "SUPER_ADMIN";
-  } catch {
-    return false;
+export async function GET(request: Request) {
+  const session = await getAuthenticatedSession(request);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-}
-
-export async function GET() {
-  const isSuper = await isSuperAdminRequest();
-  if (!isSuper) {
-    return NextResponse.json({ error: "Unauthorized Super Admin" }, { status: 401 });
+  if (session.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ error: "Forbidden: Super Admin access required" }, { status: 403 });
   }
 
   const requests = await getAllPlanRequestsAsync();
@@ -33,9 +19,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const isSuper = await isSuperAdminRequest();
-  if (!isSuper) {
-    return NextResponse.json({ error: "Unauthorized Super Admin" }, { status: 401 });
+  const session = await getAuthenticatedSession(request);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (session.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ error: "Forbidden: Super Admin access required" }, { status: 403 });
   }
 
   try {
@@ -47,6 +36,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "approve") {
+      console.info(`[AUDIT][SUPER_ADMIN] action=approve_plan_request actor=${session.email} requestId=${requestId} at=${new Date().toISOString()}`);
       const result = await approvePlanRequest(requestId);
       if (!result.success) {
         return NextResponse.json({ error: result.error || "Approval failed" }, { status: 400 });
@@ -57,6 +47,7 @@ export async function POST(request: Request) {
         item: result.item,
       });
     } else if (action === "reject") {
+      console.info(`[AUDIT][SUPER_ADMIN] action=reject_plan_request actor=${session.email} requestId=${requestId} at=${new Date().toISOString()}`);
       const result = await rejectPlanRequestAsync(requestId, reason);
       if (!result.success) {
         return NextResponse.json({ error: result.error || "Rejection failed" }, { status: 400 });
@@ -71,6 +62,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   } catch (err: any) {
     console.error("SuperAdmin action error:", err);
-    return NextResponse.json({ error: "Failed to process request", details: err.message }, { status: 500 });
+    return NextResponse.json({ error: "Failed to process request" }, { status: 500 });
   }
 }

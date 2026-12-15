@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import jwt from "jsonwebtoken";
 import { db } from "@/lib/db";
 import { findPlanRequestByEmailAsync, getLocalCompanies, isUuid } from "@/lib/planRequests";
 import { hashPassword, isPasswordHashed, verifyPassword } from "@/lib/password";
+import { getConfiguredSuperAdminCredentials, setSignedSessionCookie } from "@/lib/authSession";
 
 export async function POST(request: Request) {
   try {
@@ -12,18 +12,15 @@ export async function POST(request: Request) {
     }
 
     const emailLower = email.toLowerCase().trim();
-    const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || "presivox@gmail.com").toLowerCase().trim();
+    const superCreds = getConfiguredSuperAdminCredentials();
 
-    // 1. Super Admin Authentication (Only true Super Admin credentials)
-    if (
-      emailLower === superAdminEmail ||
-      emailLower === "presivox@gmail.com" ||
-      emailLower === "superadmin@example.com"
-    ) {
-      const expectedPassword = process.env.SUPER_ADMIN_PASSWORD || "superadmin123";
-      if (password !== expectedPassword) {
+    // 1. Super Admin Authentication (strictly against server-configured credentials)
+    if (superCreds && emailLower === superCreds.email) {
+      if (password !== superCreds.password) {
         return NextResponse.json({ error: "Invalid super admin password." }, { status: 401 });
       }
+
+      console.info(`[AUDIT][SUPER_ADMIN] action=login_helper actor=${emailLower} at=${new Date().toISOString()}`);
 
       const response = NextResponse.json({
         success: true,
@@ -32,46 +29,36 @@ export async function POST(request: Request) {
         localSession: true,
       });
 
-      response.cookies.set("local_admin_session", "superadmin", {
-        path: "/",
-        maxAge: 86400,
-        sameSite: "lax",
-      });
-
-      const token = jwt.sign(
-        { role: "SUPER_ADMIN", email: emailLower },
-        process.env.JWT_SECRET || "local-super-admin-secret",
-        { expiresIn: 86400 }
-      );
-      response.cookies.set("super_admin_session", token, {
-        path: "/",
-        maxAge: 86400,
-        sameSite: "lax",
+      setSignedSessionCookie(response, {
+        email: emailLower,
+        role: "SUPER_ADMIN",
+        companyId: null,
       });
 
       return response;
     }
 
-    // 2. Demo Admin Account (for immediate offline testing of Demo Company)
-    if (emailLower === "admin@example.com") {
+    // 2. Demo Admin Account (strictly disabled in production)
+    if (process.env.NODE_ENV !== "production" && emailLower === "admin@example.com") {
       if (password !== "admin123") {
-        return NextResponse.json({ error: "Invalid password for Demo Admin (use: admin123)" }, { status: 401 });
+        return NextResponse.json({ error: "Invalid password for Demo Admin" }, { status: 401 });
       }
 
+      const demoCompanyId = "00000000-0000-0000-0000-000000000000";
       const response = NextResponse.json({
         success: true,
         email: emailLower,
         role: "ADMIN",
-        companyId: "00000000-0000-0000-0000-000000000000",
+        companyId: demoCompanyId,
         planId: "plan-a",
         employeeLimit: 25,
         localSession: true,
       });
 
-      response.cookies.set("local_admin_session", "admin", {
-        path: "/",
-        maxAge: 86400,
-        sameSite: "lax",
+      setSignedSessionCookie(response, {
+        email: emailLower,
+        role: "ADMIN",
+        companyId: demoCompanyId,
       });
 
       return response;
@@ -80,7 +67,6 @@ export async function POST(request: Request) {
     // 3. User / Company Subscriptions (Must be approved by Super Admin)
     const planReq = await findPlanRequestByEmailAsync(emailLower);
 
-    // Check PostgreSQL database first
     let dbCompany = null;
     try {
       dbCompany = await db.company.findFirst({
@@ -100,24 +86,24 @@ export async function POST(request: Request) {
     if (!planReq && !companyData) {
       return NextResponse.json(
         {
-          error: "Account not found for this email. First select your plan and fill the process. In 24 hours you will get an email from our team with your ID and password.",
+          error:
+            "Account not found for this email. First select your plan and fill the process. In 24 hours you will get an email from our team with your ID and password.",
         },
         { status: 403 }
       );
     }
 
-    // Strict Status Check: If request is pending approval by Super Admin -> BLOCK LOGIN
     if (planReq && planReq.status === "pending" && !companyData) {
       return NextResponse.json(
         {
-          error: "Your subscription request is currently pending Super Admin approval. In 24 hours you will get an email from our team with your ID and password once approved. Please wait for approval before logging in.",
+          error:
+            "Your subscription request is currently pending Super Admin approval. In 24 hours you will get an email from our team with your ID and password once approved. Please wait for approval before logging in.",
           pendingApproval: true,
         },
         { status: 403 }
       );
     }
 
-    // Strict Status Check: If request was rejected -> BLOCK LOGIN
     if (planReq && planReq.status === "rejected" && !companyData) {
       return NextResponse.json(
         {
@@ -139,7 +125,6 @@ export async function POST(request: Request) {
       if (storedHash) {
         isPasswordValid = verifyPassword(password, storedHash);
 
-        // Transparently upgrade any legacy plain-text password to scrypt hash on login
         if (isPasswordValid && !isPasswordHashed(storedHash)) {
           const upgradedHash = hashPassword(password);
           try {
@@ -166,15 +151,13 @@ export async function POST(request: Request) {
         );
       }
 
-      const companyId = companyData?.id || planReq?.companyId || `comp_${Date.now()}`;
+      const companyId = companyData?.id || planReq?.companyId || "";
       const companyName = (companyData as any)?.name || planReq?.companyName || "Company Portal";
       const planId = (companyData as any)?.planId || planReq?.planId || "plan-b";
       const employeeLimit = (companyData as any)?.employeeLimit || planReq?.employeeLimit || 50;
       const attendanceMode = (companyData as any)?.attendanceMode || planReq?.attendanceMode || "with_photo";
 
-      // Check whether this new user/company has completed the 1st time onboarding form
       const isAlreadyOnboarded =
-        emailLower === "admin@example.com" ||
         (companyData as any)?.onboarded === true ||
         (planReq as any)?.onboarded === true;
 
@@ -193,22 +176,11 @@ export async function POST(request: Request) {
         localSession: true,
       });
 
-      response.cookies.set("local_admin_session", "admin", {
-        path: "/",
-        maxAge: 86400,
-        sameSite: "lax",
-      });
-
-      response.cookies.set("admin_email", emailLower, {
-        path: "/",
-        maxAge: 86400,
-        sameSite: "lax",
-      });
-
-      response.cookies.set("admin_company_id", companyId, {
-        path: "/",
-        maxAge: 86400,
-        sameSite: "lax",
+      // Set cryptographically signed httpOnly JWT session cookie
+      setSignedSessionCookie(response, {
+        email: emailLower,
+        role: "ADMIN",
+        companyId: companyId || null,
       });
 
       return response;
@@ -221,7 +193,7 @@ export async function POST(request: Request) {
   } catch (err: any) {
     console.error("Login helper error:", err);
     return NextResponse.json(
-      { error: err.message || "Failed to process login request" },
+      { error: "Failed to process login request" },
       { status: 500 }
     );
   }

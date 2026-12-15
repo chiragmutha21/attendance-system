@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { db } from "@/lib/db";
-import { getCompanyIdFromRequest } from "@/lib/tenant";
-import { isUuid } from "@/lib/planRequests";
+import { getAuthenticatedSession, resolveAuthorizedCompany } from "@/lib/authSession";
 
 function csvEscape(val: unknown): string {
   const str = String(val ?? "");
@@ -14,24 +12,37 @@ function csvEscape(val: unknown): string {
 
 export async function GET(request: Request) {
   try {
-    const cookieStore = await cookies();
-    const localSession = cookieStore.get("local_admin_session")?.value;
-    const superAdminSession = cookieStore.get("super_admin_session")?.value;
-    const cookieEmail = (cookieStore.get("admin_email")?.value || "").toLowerCase().trim();
-    const headerEmail = (request.headers.get("x-admin-email") || "").toLowerCase().trim();
-    const effectiveEmail = headerEmail || cookieEmail;
-
-    if (!localSession && !superAdminSession && !effectiveEmail) {
+    // 1. Validate cryptographically signed server-side session (NEVER trust headers or unsigned cookies)
+    const session = await getAuthenticatedSession(request);
+    if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const companyId = await getCompanyIdFromRequest(request);
-    if (!companyId || !isUuid(companyId)) {
-      return NextResponse.json({ error: "Valid company context required" }, { status: 400 });
+    // 2. Verify role permissions
+    if (session.role !== "ADMIN" && session.role !== "SUPER_ADMIN") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
+    // 3. Resolve & authorize company membership BEFORE executing any protected DB query
+    const { searchParams } = new URL(request.url);
+    const exportFormat = searchParams.get("export");
+    const requestedCompanyId = searchParams.get("companyId") || request.headers.get("x-company-id");
+
+    const authz = await resolveAuthorizedCompany(
+      session,
+      requestedCompanyId,
+      exportFormat === "csv" ? "privacy_export_csv" : "privacy_dashboard_view"
+    );
+
+    if (!authz.ok) {
+      return NextResponse.json({ error: authz.error }, { status: authz.status });
+    }
+
+    const authorizedCompanyId = authz.companyId;
+
+    // 4. Fetch authorized company record
     const company = await db.company.findUnique({
-      where: { id: companyId },
+      where: { id: authorizedCompanyId },
       select: {
         id: true,
         name: true,
@@ -51,23 +62,10 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Company not found" }, { status: 404 });
     }
 
-    // Enforce tenant isolation for non-superadmin users
-    const isSuperAdmin = Boolean(superAdminSession || localSession === "superadmin");
-    if (
-      !isSuperAdmin &&
-      effectiveEmail &&
-      effectiveEmail !== "admin@example.com" &&
-      company.adminEmail.toLowerCase().trim() !== effectiveEmail
-    ) {
-      return NextResponse.json({ error: "Forbidden: cross-organization access denied" }, { status: 403 });
-    }
-
-    const { searchParams } = new URL(request.url);
-    const exportFormat = searchParams.get("export");
-
+    // 5. Tenant-scoped CSV export (omits raw selfie image URLs)
     if (exportFormat === "csv") {
       const records = await db.attendanceRecord.findMany({
-        where: { companyId },
+        where: { companyId: authorizedCompanyId },
         orderBy: { checkInTime: "desc" },
         select: {
           employeeId: true,
@@ -121,22 +119,18 @@ export async function GET(request: Request) {
       });
     }
 
-    const planReq = await db.planRequest.findFirst({
-      where: {
-        OR: [
-          { companyId },
-          { adminEmail: { equals: company.adminEmail, mode: "insensitive" } },
-        ],
-      },
+    // 6. Strictly tenant-scoped policy acceptance lookup (bound to authorizedCompanyId & its linked planRequestId only)
+    const linkedPlanRequests = await db.planRequest.findMany({
+      where: { companyId: authorizedCompanyId },
       select: { id: true },
     });
+    const linkedPlanRequestIds = linkedPlanRequests.map((r) => r.id);
 
     const acceptances = await db.policyAcceptance.findMany({
       where: {
         OR: [
-          { companyId },
-          ...(planReq ? [{ planRequestId: planReq.id }] : []),
-          { actorEmail: { equals: company.adminEmail, mode: "insensitive" } },
+          { companyId: authorizedCompanyId },
+          ...(linkedPlanRequestIds.length > 0 ? [{ planRequestId: { in: linkedPlanRequestIds } }] : []),
         ],
       },
       orderBy: { acceptedAt: "desc" },
@@ -151,9 +145,9 @@ export async function GET(request: Request) {
     });
 
     const [totalEmployees, noticedEmployees] = await Promise.all([
-      db.employee.count({ where: { companyId } }),
+      db.employee.count({ where: { companyId: authorizedCompanyId } }),
       db.employee.count({
-        where: { companyId, employeeNoticeProvidedAt: { not: null } },
+        where: { companyId: authorizedCompanyId, employeeNoticeProvidedAt: { not: null } },
       }),
     ]);
 
@@ -168,6 +162,6 @@ export async function GET(request: Request) {
     });
   } catch (err: any) {
     console.error("Admin privacy API error:", err);
-    return NextResponse.json({ error: "Failed to load privacy & data dashboard", details: err.message }, { status: 500 });
+    return NextResponse.json({ error: "Failed to load privacy & data dashboard" }, { status: 500 });
   }
 }

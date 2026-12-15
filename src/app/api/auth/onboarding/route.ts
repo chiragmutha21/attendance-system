@@ -1,7 +1,5 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { db } from "@/lib/db";
-import { getSupabaseServerClient } from "@/lib/supabaseServer";
 import { uploadCompanyLogo } from "@/lib/storage";
 import { 
   getLocalCompanies, 
@@ -12,43 +10,20 @@ import {
   isUuid
 } from "@/lib/planRequests";
 import { recordPolicyAcceptances } from "@/lib/policyAcceptance";
+import { getAuthenticatedSession, setSignedSessionCookie } from "@/lib/authSession";
 
 export async function POST(request: Request) {
   try {
-    const authHeader = request.headers.get("authorization") || "";
-    const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-
-    const cookieStore = await cookies();
-    const cookieAdminEmail = cookieStore.get("admin_email")?.value;
-    const cookieCompanyId = cookieStore.get("admin_company_id")?.value;
-    const headerAdminEmail = request.headers.get("x-admin-email");
-    const headerCompanyId = request.headers.get("x-company-id");
+    // 1. Require verified server-side session (never trust unverified headers/body email)
+    const session = await getAuthenticatedSession(request);
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
     const body = await request.json();
-
-    let email = (
-      headerAdminEmail ||
-      cookieAdminEmail ||
-      body.adminEmail ||
-      ""
-    ).toLowerCase().trim();
-
-    let targetCompanyId = headerCompanyId || cookieCompanyId || body.companyId || "";
-    let authUserId = "";
-
-    // If Supabase token provided, attempt verification
-    if (token && token !== "local-admin-token") {
-      try {
-        const supabase = getSupabaseServerClient();
-        const { data, error } = await supabase.auth.getUser(token);
-        if (!error && data.user?.email) {
-          email = data.user.email.toLowerCase().trim();
-          authUserId = data.user.id;
-        }
-      } catch (authErr) {
-        console.warn("Supabase token verification fallback in onboarding:", authErr);
-      }
-    }
+    const email = session.email.toLowerCase().trim();
+    let targetCompanyId = session.companyId || "";
+    const authUserId = session.userId || "";
 
     if (!email) {
       return NextResponse.json({ error: "Admin email is required to complete onboarding" }, { status: 400 });
@@ -274,13 +249,15 @@ export async function POST(request: Request) {
       onboarded: true,
     });
 
-    response.cookies.set("admin_onboarded", "true", {
-      path: "/",
-      maxAge: 31536000,
-      sameSite: "lax",
+    // Refresh signed httpOnly session cookie with confirmed companyId
+    setSignedSessionCookie(response, {
+      email,
+      role: session.role,
+      companyId: targetCompanyId || null,
+      userId: authUserId || null,
     });
 
-    response.cookies.set("admin_company_id", targetCompanyId, {
+    response.cookies.set("admin_onboarded", "true", {
       path: "/",
       maxAge: 31536000,
       sameSite: "lax",

@@ -1,30 +1,16 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import jwt, { type JwtPayload } from "jsonwebtoken";
 import { issueTemporaryPasswordAsync, resolvePlanRequestForDispatchAsync } from "@/lib/planRequests";
 import { verifyPassword } from "@/lib/password";
 import { sendPlanApprovalEmail } from "@/lib/email";
-
-async function isSuperAdminRequest() {
-  const cookieStore = await cookies();
-  const local = cookieStore.get("local_admin_session")?.value;
-  if (local === "superadmin") return true;
-
-  const token = cookieStore.get("super_admin_session")?.value || "";
-  if (!token) return false;
-  try {
-    const secret = process.env.JWT_SECRET || "local-super-admin-secret";
-    const payload = jwt.verify(token, secret) as JwtPayload;
-    return payload.role === "SUPER_ADMIN";
-  } catch {
-    return false;
-  }
-}
+import { getAuthenticatedSession } from "@/lib/authSession";
 
 export async function POST(request: Request) {
-  const isSuper = await isSuperAdminRequest();
-  if (!isSuper) {
-    return NextResponse.json({ error: "Unauthorized Super Admin" }, { status: 401 });
+  const session = await getAuthenticatedSession(request);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (session.role !== "SUPER_ADMIN") {
+    return NextResponse.json({ error: "Forbidden: Super Admin access required" }, { status: 403 });
   }
 
   try {
@@ -45,8 +31,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Plan request or company not found" }, { status: 404 });
     }
 
-    // Use caller's one-time tempPassword ONLY if it matches the stored scrypt hash;
-    // otherwise generate, hash, and store a fresh temporary password.
     let dispatchPassword = "";
     if (
       typeof tempPassword === "string" &&
@@ -62,6 +46,10 @@ export async function POST(request: Request) {
         adminEmail: item.adminEmail,
       });
     }
+
+    console.info(
+      `[AUDIT][SUPER_ADMIN] action=send_plan_email actor=${session.email} targetEmail=${item.adminEmail} companyId=${item.companyId || "none"} at=${new Date().toISOString()}`
+    );
 
     const origin =
       request.headers.get("origin") ||
@@ -83,6 +71,6 @@ export async function POST(request: Request) {
     });
   } catch (err: any) {
     console.error("Send plan email API error:", err);
-    return NextResponse.json({ error: "Failed to send email", details: err.message }, { status: 500 });
+    return NextResponse.json({ error: "Failed to send email" }, { status: 500 });
   }
 }

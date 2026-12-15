@@ -34,3 +34,11 @@ CREATE INDEX IF NOT EXISTS "idx_policy_acceptances_plan_request_id"
 
 CREATE INDEX IF NOT EXISTS "idx_policy_acceptances_policy_type"
   ON "public"."policy_acceptances" ("policy_type");
+
+-- 3. Lock down public.policy_acceptances: enable RLS and revoke PUBLIC/anon/authenticated access
+ALTER TABLE "public"."policy_acceptances"
+  ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL PRIVILEGES
+  ON TABLE "public"."policy_acceptances"
+  FROM PUBLIC, anon, authenticated;

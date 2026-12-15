@@ -99,6 +99,19 @@ export async function ensureDefaultCompany() {
 export async function getCompanyIdFromRequest(request: Request) {
   await ensureDefaultCompany();
 
+  // Prefer verified server-side signed session when present (prevents cross-tenant x-company-id spoofing)
+  try {
+    const { getAuthenticatedSession } = await import("./authSession");
+    const session = await getAuthenticatedSession(request);
+    if (session && session.role === "ADMIN") {
+      const owned = await db.company.findFirst({
+        where: { adminEmail: { equals: session.email, mode: "insensitive" } },
+        select: { id: true },
+      });
+      if (owned) return owned.id;
+    }
+  } catch {}
+
   const headerCompanyId = request.headers.get("x-company-id")?.trim();
   console.log(`[getCompanyIdFromRequest] header x-company-id: "${headerCompanyId}"`);
   if (headerCompanyId) {

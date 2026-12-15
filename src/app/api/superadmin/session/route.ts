@@ -1,56 +1,44 @@
-import jwt, { type JwtPayload } from "jsonwebtoken";
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import {
+  ADMIN_SESSION_COOKIE,
+  SUPER_ADMIN_SESSION_COOKIE,
+  getAuthenticatedSession,
+  getConfiguredSuperAdminCredentials,
+  setSignedSessionCookie,
+} from "@/lib/authSession";
 
-const COOKIE_NAME = "super_admin_session";
-const SESSION_AGE_SECONDS = 60 * 60 * 12;
-
-function getSecret() {
-  return process.env.JWT_SECRET || "local-super-admin-secret";
-}
-
-function verifySession(token: string) {
-  try {
-    const payload = jwt.verify(token, getSecret()) as JwtPayload;
-    return payload.role === "SUPER_ADMIN" && typeof payload.email === "string";
-  } catch {
-    return false;
-  }
-}
-
-export async function GET() {
-  const token = (await cookies()).get(COOKIE_NAME)?.value || "";
-
-  if (!token || !verifySession(token)) {
+export async function GET(request: Request) {
+  const session = await getAuthenticatedSession(request);
+  if (!session || session.role !== "SUPER_ADMIN") {
     return NextResponse.json({ authenticated: false }, { status: 401 });
   }
-
-  return NextResponse.json({ authenticated: true });
+  return NextResponse.json({ authenticated: true, email: session.email });
 }
 
 export async function POST(request: Request) {
   const body = (await request.json()) as { email?: string; password?: string };
   const email = (body.email || "").trim().toLowerCase();
   const password = body.password || "";
-  const expectedEmail = (process.env.SUPER_ADMIN_EMAIL || "presivox@gmail.com").trim().toLowerCase();
-  const expectedPassword = process.env.SUPER_ADMIN_PASSWORD || "superadmin123";
 
-  const isEmailMatch = email === expectedEmail || email === "presivox@gmail.com" || email === "superadmin@example.com";
-  const isPassMatch = password === expectedPassword;
+  const superCreds = getConfiguredSuperAdminCredentials();
+  if (!superCreds) {
+    return NextResponse.json(
+      { error: "Super Admin authentication is not configured on the server." },
+      { status: 503 }
+    );
+  }
 
-  if (!isEmailMatch || !isPassMatch) {
+  if (email !== superCreds.email || password !== superCreds.password) {
     return NextResponse.json({ error: "Invalid super admin credentials." }, { status: 401 });
   }
 
-  const token = jwt.sign({ role: "SUPER_ADMIN", email }, getSecret(), { expiresIn: SESSION_AGE_SECONDS });
-  const response = NextResponse.json({ authenticated: true });
+  console.info(`[AUDIT][SUPER_ADMIN] action=login actor=${email} at=${new Date().toISOString()}`);
 
-  response.cookies.set(COOKIE_NAME, token, {
-    httpOnly: true,
-    maxAge: SESSION_AGE_SECONDS,
-    path: "/",
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+  const response = NextResponse.json({ authenticated: true, email });
+  setSignedSessionCookie(response, {
+    email,
+    role: "SUPER_ADMIN",
+    companyId: null,
   });
 
   return response;
@@ -58,6 +46,8 @@ export async function POST(request: Request) {
 
 export async function DELETE() {
   const response = NextResponse.json({ authenticated: false });
-  response.cookies.delete(COOKIE_NAME);
+  response.cookies.delete(SUPER_ADMIN_SESSION_COOKIE);
+  response.cookies.delete(ADMIN_SESSION_COOKIE);
+  response.cookies.delete("local_admin_session");
   return response;
 }
