@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getCompanyIdFromRequest } from "@/lib/tenant";
+import { requireAdminApiContext } from "@/lib/authSession";
 import {
   getLocalBranches,
   saveLocalBranches,
@@ -13,33 +13,15 @@ import {
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (val: any): boolean => typeof val === "string" && UUID_REGEX.test(val.trim());
 
-async function resolveTargetCompany(request: Request, bodyCompanyId?: string) {
-  const headerCompanyId = request.headers.get("x-company-id")?.trim();
-  const rawId = (bodyCompanyId || headerCompanyId || "").trim();
-  let companyId = rawId;
-
-  if (!companyId) {
-    try {
-      companyId = await getCompanyIdFromRequest(request);
-    } catch {
-      companyId = "00000000-0000-0000-0000-000000000000";
-    }
-  }
-
+async function resolveTargetCompany(authorizedCompanyId: string) {
+  const companyId = authorizedCompanyId;
   const localCompanies = getLocalCompanies();
-  const localComp = localCompanies.find(
-    (c: any) => c.id === companyId || (rawId && c.id === rawId)
-  );
+  const localComp = localCompanies.find((c: any) => c.id === companyId);
 
-  let validDbCompanyId: string | null = null;
-  if (isUuid(companyId)) {
-    validDbCompanyId = companyId;
-  } else if (localComp && isUuid(localComp.id)) {
-    validDbCompanyId = localComp.id;
-  }
-
+  const validDbCompanyId: string | null = isUuid(companyId) ? companyId : null;
   let dbCompanyExists = false;
   let dbCompany: any = null;
+
   if (validDbCompanyId) {
     try {
       dbCompany = await db.company.findUnique({
@@ -69,9 +51,11 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const queryCompanyId = searchParams.get("companyId");
+    const auth = await requireAdminApiContext(request, queryCompanyId, "branches_read");
+    if (!auth.ok) return auth.response;
+
     const { companyId, validDbCompanyId, dbCompanyExists, dbCompany, localComp } = await resolveTargetCompany(
-      request,
-      queryCompanyId || undefined
+      auth.companyId
     );
 
     // 1. Get branches from local storage
@@ -197,11 +181,14 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { name, address, latitude, longitude, radiusMeters, isMainOffice, companyId: bodyCompanyId } = body;
 
+    const auth = await requireAdminApiContext(request, bodyCompanyId, "branches_create");
+    if (!auth.ok) return auth.response;
+
     if (!name || latitude === undefined || longitude === undefined) {
       return NextResponse.json({ error: "Name, Latitude, and Longitude are required" }, { status: 400 });
     }
 
-    const { companyId, validDbCompanyId, dbCompanyExists } = await resolveTargetCompany(request, bodyCompanyId);
+    const { companyId, validDbCompanyId, dbCompanyExists } = await resolveTargetCompany(auth.companyId);
 
     const branchId = body.id && isUuid(body.id) ? body.id : crypto.randomUUID();
     const parsedLat = parseFloat(latitude) || 0;
@@ -299,11 +286,25 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const { id, name, address, latitude, longitude, radiusMeters, isMainOffice, companyId: bodyCompanyId } = body;
 
+    const auth = await requireAdminApiContext(request, bodyCompanyId, "branches_update");
+    if (!auth.ok) return auth.response;
+
     if (!id || !name || latitude === undefined || longitude === undefined) {
       return NextResponse.json({ error: "ID, Name, Latitude, and Longitude are required" }, { status: 400 });
     }
 
-    const { companyId, validDbCompanyId, dbCompanyExists } = await resolveTargetCompany(request, bodyCompanyId);
+    const { companyId, validDbCompanyId, dbCompanyExists } = await resolveTargetCompany(auth.companyId);
+
+    // Enforce record-level company ownership in DB
+    if (validDbCompanyId && dbCompanyExists && isUuid(id)) {
+      const targetBranch = await db.branch.findFirst({
+        where: { id, companyId: validDbCompanyId },
+        select: { id: true },
+      });
+      if (!targetBranch) {
+        return NextResponse.json({ error: "Forbidden or branch not found in your organization." }, { status: 404 });
+      }
+    }
     const parsedLat = parseFloat(latitude) || 0;
     const parsedLng = parseFloat(longitude) || 0;
     const parsedRadius = parseInt(radiusMeters) || 200;
@@ -394,6 +395,10 @@ export async function PUT(request: Request) {
 // DELETE: Delete a branch
 export async function DELETE(request: Request) {
   try {
+    const auth = await requireAdminApiContext(request, undefined, "branches_delete");
+    if (!auth.ok) return auth.response;
+    const authorizedCompanyId = auth.companyId;
+
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
 
@@ -401,40 +406,26 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Branch ID is required" }, { status: 400 });
     }
 
-    const localBranches = getLocalBranches();
-    const existing = localBranches.find((b: any) => b.id === id);
-
-    let isMainOffice = existing?.isMainOffice;
-
     if (isUuid(id)) {
-      try {
-        const dbBranch = await db.branch.findUnique({ where: { id } });
-        if (dbBranch?.isMainOffice) {
-          isMainOffice = true;
-        }
-      } catch {}
-    }
-
-    if (isMainOffice) {
-      return NextResponse.json(
-        { error: "Cannot delete the Main Office branch. Designate another branch as Main Office first." },
-        { status: 400 }
-      );
+      const dbBranch = await db.branch.findFirst({
+        where: { id, companyId: authorizedCompanyId },
+      });
+      if (!dbBranch) {
+        return NextResponse.json({ error: "Branch not found in your organization." }, { status: 404 });
+      }
+      if (dbBranch.isMainOffice) {
+        return NextResponse.json(
+          { error: "Cannot delete the Main Office branch. Designate another branch as Main Office first." },
+          { status: 400 }
+        );
+      }
+      await db.branch.delete({ where: { id: dbBranch.id } });
     }
 
     deleteLocalBranch(id);
-
-    if (isUuid(id)) {
-      try {
-        await db.branch.delete({ where: { id } });
-      } catch (dbErr: any) {
-        console.warn("DB delete branch warning (deleted locally):", dbErr.message);
-      }
-    }
-
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error("Delete branch error:", error);
-    return NextResponse.json({ error: "Failed to delete branch", details: error.message }, { status: 500 });
+    return NextResponse.json({ error: "Failed to delete branch" }, { status: 500 });
   }
 }

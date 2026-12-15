@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getCompanyIdFromRequest } from "@/lib/tenant";
+import { requireAdminApiContext } from "@/lib/authSession";
 
 // GET: Fetch attendance logs with optional filtering and automatic check-in/check-out pairing
 export async function GET(request: Request) {
   try {
-    const companyId = await getCompanyIdFromRequest(request);
+    const auth = await requireAdminApiContext(request, undefined, "records_read");
+    if (!auth.ok) return auth.response;
+    const companyId = auth.companyId;
     const { searchParams } = new URL(request.url);
     const search = searchParams.get("search") || "";
     const status = searchParams.get("status") || "";

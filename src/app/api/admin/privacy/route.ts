@@ -3,7 +3,11 @@ import { db } from "@/lib/db";
 import { getAuthenticatedSession, resolveAuthorizedCompany } from "@/lib/authSession";
 
 function csvEscape(val: unknown): string {
-  const str = String(val ?? "");
+  let str = String(val ?? "");
+  // Neutralize CSV formula injection (=, +, -, @, tab, CR)
+  if (/^[\t\r\n]*[=+\-@]/.test(str) || str.startsWith("\t") || str.startsWith("\r")) {
+    str = `'${str}`;
+  }
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

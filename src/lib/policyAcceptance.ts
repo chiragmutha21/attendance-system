@@ -1,4 +1,6 @@
 import crypto from "crypto";
+import net from "net";
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { LEGAL_POLICIES, LegalPolicyType } from "@/lib/legalPolicies";
 
@@ -47,17 +49,34 @@ export function getPolicyVersionAndHash(policyType: ExtendedPolicyType): {
   };
 }
 
+/**
+ * Extracts a validated client IP address.
+ * Only trusts proxy headers (`x-forwarded-for`, `x-real-ip`) when TRUST_PROXY is enabled
+ * (defaults to enabled behind Nginx/Docker reverse proxy unless TRUST_PROXY="false"),
+ * and strictly validates IPv4/IPv6 syntax using `net.isIP`.
+ */
+export function extractTrustedClientIp(request?: Request): string | null {
+  if (!request) return null;
+  if (process.env.TRUST_PROXY === "false") return null;
+
+  const forwarded = request.headers.get("x-forwarded-for");
+  const realIp = request.headers.get("x-real-ip");
+  const candidate = forwarded ? forwarded.split(",")[0].trim() : realIp?.trim() || "";
+
+  if (!candidate) return null;
+  // Strip IPv6 brackets if present
+  const cleaned = candidate.replace(/^\[|\]$/g, "");
+  return net.isIP(cleaned) !== 0 ? cleaned.slice(0, 64) : null;
+}
+
 export function extractLimitedRequestMeta(request?: Request): {
   ipAddress: string | null;
   userAgent: string | null;
 } {
   if (!request) return { ipAddress: null, userAgent: null };
-  const forwarded = request.headers.get("x-forwarded-for");
-  const realIp = request.headers.get("x-real-ip");
-  const rawIp = forwarded ? forwarded.split(",")[0].trim() : realIp?.trim() || null;
   const rawUa = request.headers.get("user-agent")?.trim() || null;
   return {
-    ipAddress: rawIp ? rawIp.slice(0, 64) : null,
+    ipAddress: extractTrustedClientIp(request),
     userAgent: rawUa ? rawUa.slice(0, 200) : null,
   };
 }
@@ -72,9 +91,12 @@ export interface PolicyAcceptanceEntry {
 }
 
 /**
- * Append-only writer for policy acceptance records. Never overwrites existing rows.
+ * Append-only writer for mandatory policy acceptance records.
+ * Supports Prisma transaction clients (`tx`) and NEVER swallows database errors so
+ * callers can roll back the enclosing transaction if acceptance recording fails.
  */
 export async function recordPolicyAcceptances(params: {
+  tx?: Prisma.TransactionClient;
   companyId?: string | null;
   planRequestId?: string | null;
   userId?: string | null;
@@ -103,9 +125,6 @@ export async function recordPolicyAcceptances(params: {
     };
   });
 
-  try {
-    await db.policyAcceptance.createMany({ data: rows });
-  } catch (err: any) {
-    console.warn("PolicyAcceptance DB write warning:", err.message);
-  }
+  const client = params.tx || db;
+  await client.policyAcceptance.createMany({ data: rows });
 }

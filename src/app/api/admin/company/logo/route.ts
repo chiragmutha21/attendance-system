@@ -1,16 +1,14 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getCompanyIdFromRequest } from "@/lib/tenant";
+import { requireAdminApiContext } from "@/lib/authSession";
 import { uploadCompanyLogo } from "@/lib/storage";
 import { getLocalCompanies, saveLocalCompanies, getAllPlanRequests, savePlanRequests } from "@/lib/planRequests";
 
 export async function POST(request: Request) {
   try {
-    const companyId = await getCompanyIdFromRequest(request);
-    
-    if (!companyId) {
-      return NextResponse.json({ error: "Unauthorized or missing company context" }, { status: 401 });
-    }
+    const auth = await requireAdminApiContext(request, undefined, "company_logo_upload");
+    if (!auth.ok) return auth.response;
+    const companyId = auth.companyId;
 
     const body = await request.json();
     const { logo } = body;

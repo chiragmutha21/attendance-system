@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { defaultOfficeConfig, getCompanyIdFromRequest, getOfficeConfig } from "@/lib/tenant";
+import { defaultOfficeConfig, getOfficeConfig } from "@/lib/tenant";
+import { requireAdminApiContext } from "@/lib/authSession";
 import {
   getLocalCompanies,
   saveLocalCompanies,
@@ -12,7 +13,9 @@ import {
 // GET: Fetch office config
 export async function GET(request: Request) {
   try {
-    const companyId = await getCompanyIdFromRequest(request);
+    const auth = await requireAdminApiContext(request, undefined, "settings_read");
+    if (!auth.ok) return auth.response;
+    const companyId = auth.companyId;
     const officeConfig = await getOfficeConfig(companyId);
 
     return NextResponse.json({ success: true, officeConfig });
@@ -25,7 +28,9 @@ export async function GET(request: Request) {
 // POST/PUT: Update office config
 export async function POST(request: Request) {
   try {
-    const companyId = await getCompanyIdFromRequest(request);
+    const auth = await requireAdminApiContext(request, undefined, "settings_update");
+    if (!auth.ok) return auth.response;
+    const companyId = auth.companyId;
     const body = await request.json();
     const { latitude, longitude, radius } = body;
 

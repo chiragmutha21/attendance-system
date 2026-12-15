@@ -2,10 +2,13 @@ import { NextResponse } from "next/server";
 import {
   ADMIN_SESSION_COOKIE,
   SUPER_ADMIN_SESSION_COOKIE,
+  computePasswordVersion,
   getAuthenticatedSession,
   getConfiguredSuperAdminCredentials,
   setSignedSessionCookie,
 } from "@/lib/authSession";
+import { extractTrustedClientIp } from "@/lib/policyAcceptance";
+import { checkRateLimit, resetRateLimit } from "@/lib/rateLimit";
 
 export async function GET(request: Request) {
   const session = await getAuthenticatedSession(request);
@@ -20,6 +23,16 @@ export async function POST(request: Request) {
   const email = (body.email || "").trim().toLowerCase();
   const password = body.password || "";
 
+  const clientIp = extractTrustedClientIp(request) || "unknown";
+  const rateKey = `superadmin:${clientIp}:${email || "unknown"}`;
+  const rate = checkRateLimit(rateKey, 8, 15 * 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many login attempts. Please try again later." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+    );
+  }
+
   const superCreds = getConfiguredSuperAdminCredentials();
   if (!superCreds) {
     return NextResponse.json(
@@ -32,6 +45,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid super admin credentials." }, { status: 401 });
   }
 
+  resetRateLimit(rateKey);
   console.info(`[AUDIT][SUPER_ADMIN] action=login actor=${email} at=${new Date().toISOString()}`);
 
   const response = NextResponse.json({ authenticated: true, email });
@@ -39,6 +53,7 @@ export async function POST(request: Request) {
     email,
     role: "SUPER_ADMIN",
     companyId: null,
+    pwdVer: computePasswordVersion(superCreds.password),
   });
 
   return response;

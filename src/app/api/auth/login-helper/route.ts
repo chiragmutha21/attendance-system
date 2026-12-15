@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { findPlanRequestByEmailAsync, getLocalCompanies, isUuid } from "@/lib/planRequests";
 import { hashPassword, isPasswordHashed, verifyPassword } from "@/lib/password";
-import { getConfiguredSuperAdminCredentials, setSignedSessionCookie } from "@/lib/authSession";
+import {
+  computePasswordVersion,
+  getConfiguredSuperAdminCredentials,
+  setSignedSessionCookie,
+} from "@/lib/authSession";
+import { extractTrustedClientIp } from "@/lib/policyAcceptance";
+import { checkRateLimit, resetRateLimit } from "@/lib/rateLimit";
 
 export async function POST(request: Request) {
   try {
@@ -12,6 +17,16 @@ export async function POST(request: Request) {
     }
 
     const emailLower = email.toLowerCase().trim();
+    const clientIp = extractTrustedClientIp(request) || "unknown";
+    const rateKey = `login:${clientIp}:${emailLower}`;
+    const rate = checkRateLimit(rateKey, 10, 15 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many login attempts. Please wait and try again." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } }
+      );
+    }
+
     const superCreds = getConfiguredSuperAdminCredentials();
 
     // 1. Super Admin Authentication (strictly against server-configured credentials)
@@ -20,6 +35,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Invalid super admin password." }, { status: 401 });
       }
 
+      resetRateLimit(rateKey);
       console.info(`[AUDIT][SUPER_ADMIN] action=login_helper actor=${emailLower} at=${new Date().toISOString()}`);
 
       const response = NextResponse.json({
@@ -33,6 +49,7 @@ export async function POST(request: Request) {
         email: emailLower,
         role: "SUPER_ADMIN",
         companyId: null,
+        pwdVer: computePasswordVersion(superCreds.password),
       });
 
       return response;
@@ -44,6 +61,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Invalid password for Demo Admin" }, { status: 401 });
       }
 
+      resetRateLimit(rateKey);
       const demoCompanyId = "00000000-0000-0000-0000-000000000000";
       const response = NextResponse.json({
         success: true,
@@ -64,26 +82,33 @@ export async function POST(request: Request) {
       return response;
     }
 
-    // 3. User / Company Subscriptions (Must be approved by Super Admin)
-    const planReq = await findPlanRequestByEmailAsync(emailLower);
-
+    // 3. Authoritative PostgreSQL lookup (never fall back to stale local JSON in production)
+    let adminUser = null;
     let dbCompany = null;
+    let planReq = null;
     try {
-      dbCompany = await db.company.findFirst({
-        where: { adminEmail: { equals: emailLower, mode: "insensitive" } },
-      });
-    } catch {
-      // Prisma DB fallback
+      [adminUser, dbCompany, planReq] = await Promise.all([
+        db.adminUser.findFirst({
+          where: { email: { equals: emailLower, mode: "insensitive" } },
+          select: { id: true, status: true },
+        }),
+        db.company.findFirst({
+          where: { adminEmail: { equals: emailLower, mode: "insensitive" } },
+        }),
+        db.planRequest.findFirst({
+          where: { adminEmail: { equals: emailLower, mode: "insensitive" } },
+          orderBy: { createdAt: "desc" },
+        }),
+      ]);
+    } catch (dbErr: any) {
+      console.error("PostgreSQL unavailable during login:", dbErr.message);
+      return NextResponse.json(
+        { error: "Authentication service temporarily unavailable. Please try again shortly." },
+        { status: 503 }
+      );
     }
 
-    const localCompanies = getLocalCompanies();
-    const approvedCompany = localCompanies.find(
-      (c) => c.adminEmail && c.adminEmail.toLowerCase().trim() === emailLower
-    );
-
-    const companyData = dbCompany || approvedCompany;
-
-    if (!planReq && !companyData) {
+    if (!planReq && !dbCompany) {
       return NextResponse.json(
         {
           error:
@@ -93,7 +118,22 @@ export async function POST(request: Request) {
       );
     }
 
-    if (planReq && planReq.status === "pending" && !companyData) {
+    // Enforce active administrator & company status (block suspended/inactive accounts)
+    if (adminUser && adminUser.status !== "active") {
+      return NextResponse.json(
+        { error: "Your administrator account is suspended or inactive. Please contact support." },
+        { status: 403 }
+      );
+    }
+
+    if (dbCompany && dbCompany.status !== "active") {
+      return NextResponse.json(
+        { error: "Your organization account is suspended or inactive. Please contact support." },
+        { status: 403 }
+      );
+    }
+
+    if (planReq && planReq.status === "pending" && !dbCompany) {
       return NextResponse.json(
         {
           error:
@@ -104,7 +144,7 @@ export async function POST(request: Request) {
       );
     }
 
-    if (planReq && planReq.status === "rejected" && !companyData) {
+    if (planReq && planReq.status === "rejected" && !dbCompany) {
       return NextResponse.json(
         {
           error: `Your subscription request was declined: ${planReq.rejectionReason || "Please choose an alternative plan or contact support."}`,
@@ -114,30 +154,30 @@ export async function POST(request: Request) {
       );
     }
 
-    // Approved request or provisioned company: Check password securely against scrypt hash
-    if ((planReq && planReq.status === "approved") || companyData) {
-      const storedHash =
-        (companyData as any)?.generatedPassword ||
-        planReq?.generatedPassword ||
-        null;
+    if ((planReq && planReq.status === "approved") || dbCompany) {
+      const storedHash = dbCompany?.generatedPassword || planReq?.generatedPassword || null;
 
       let isPasswordValid = false;
+      let activeHash = storedHash;
       if (storedHash) {
         isPasswordValid = verifyPassword(password, storedHash);
 
         if (isPasswordValid && !isPasswordHashed(storedHash)) {
           const upgradedHash = hashPassword(password);
+          activeHash = upgradedHash;
           try {
-            if (companyData?.id && isUuid(companyData.id)) {
+            if (dbCompany?.id) {
               await db.company.update({
-                where: { id: companyData.id },
+                where: { id: dbCompany.id },
                 data: { generatedPassword: upgradedHash },
               });
             }
-            await db.planRequest.updateMany({
-              where: { adminEmail: { equals: emailLower, mode: "insensitive" } },
-              data: { generatedPassword: upgradedHash },
-            });
+            if (planReq?.id) {
+              await db.planRequest.update({
+                where: { id: planReq.id },
+                data: { generatedPassword: upgradedHash },
+              });
+            }
           } catch {}
         }
       }
@@ -151,16 +191,15 @@ export async function POST(request: Request) {
         );
       }
 
-      const companyId = companyData?.id || planReq?.companyId || "";
-      const companyName = (companyData as any)?.name || planReq?.companyName || "Company Portal";
-      const planId = (companyData as any)?.planId || planReq?.planId || "plan-b";
-      const employeeLimit = (companyData as any)?.employeeLimit || planReq?.employeeLimit || 50;
-      const attendanceMode = (companyData as any)?.attendanceMode || planReq?.attendanceMode || "with_photo";
+      resetRateLimit(rateKey);
 
-      const isAlreadyOnboarded =
-        (companyData as any)?.onboarded === true ||
-        (planReq as any)?.onboarded === true;
+      const companyId = dbCompany?.id || planReq?.companyId || "";
+      const companyName = dbCompany?.name || planReq?.companyName || "Company Portal";
+      const planId = dbCompany?.planId || planReq?.planId || "plan-b";
+      const employeeLimit = dbCompany?.employeeLimit || planReq?.employeeLimit || 50;
+      const attendanceMode = dbCompany?.attendanceMode || planReq?.attendanceMode || "with_photo";
 
+      const isAlreadyOnboarded = Boolean(dbCompany?.onboarded || planReq?.onboarded);
       const needsOnboarding = !isAlreadyOnboarded;
 
       const response = NextResponse.json({
@@ -176,11 +215,12 @@ export async function POST(request: Request) {
         localSession: true,
       });
 
-      // Set cryptographically signed httpOnly JWT session cookie
       setSignedSessionCookie(response, {
         email: emailLower,
         role: "ADMIN",
         companyId: companyId || null,
+        userId: adminUser?.id || null,
+        pwdVer: computePasswordVersion(activeHash),
       });
 
       return response;

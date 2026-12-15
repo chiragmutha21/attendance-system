@@ -55,6 +55,8 @@ export async function ensureAuthUser(email: string): Promise<string> {
 let defaultCompanyEnsured = false;
 
 export async function ensureDefaultCompany() {
+  // Never seed demo admin/company accounts in production
+  if (process.env.NODE_ENV === "production") return;
   if (defaultCompanyEnsured) return;
   defaultCompanyEnsured = true; // Mark as resolved/attempted immediately to avoid retrying on every request
   try {

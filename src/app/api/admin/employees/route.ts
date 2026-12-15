@@ -1,20 +1,16 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { employeeSchema, formatZodError, normalizeEmployeeInput } from "@/lib/validation";
-import { getCompanyIdFromRequest } from "@/lib/tenant";
+import { requireAdminApiContext } from "@/lib/authSession";
 import { uploadFaceImage } from "@/lib/storage";
 import { getLocalEmployees, addLocalEmployee, saveLocalEmployees } from "@/lib/localEmployees";
 import { findPlanRequestByCompanyIdAsync, getLocalCompanies, isUuid, normalizePhoneDigits } from "@/lib/planRequests";
 
-// GET: List all employees
+// GET: List all employees (authenticated & strictly tenant-scoped)
 export async function GET(request: Request) {
-  let companyId = "";
-  try {
-    companyId = await getCompanyIdFromRequest(request);
-  } catch {
-    const { searchParams } = new URL(request.url);
-    companyId = searchParams.get("companyId") || request.headers.get("x-company-id") || "00000000-0000-0000-0000-000000000000";
-  }
+  const auth = await requireAdminApiContext(request, undefined, "employees_read");
+  if (!auth.ok) return auth.response;
+  const companyId = auth.companyId;
 
   try {
     const employees = await db.employee.findMany({
@@ -22,28 +18,18 @@ export async function GET(request: Request) {
       orderBy: { createdAt: "desc" },
     });
 
-    const localEmps = getLocalEmployees(companyId);
-    if (employees.length === 0 && localEmps.length > 0) {
-      return NextResponse.json({ success: true, employees: localEmps });
-    }
-
     return NextResponse.json({ success: true, employees });
   } catch (error: any) {
-    console.warn("Database connection unavailable, returning local employees list:", error.message);
-    const localEmps = getLocalEmployees(companyId);
-    return NextResponse.json({ success: true, employees: localEmps });
+    console.error("GET /api/admin/employees error:", error.message);
+    return NextResponse.json({ error: "Failed to load employees" }, { status: 503 });
   }
 }
 
-// POST: Create a new employee
+// POST: Create a new employee (authenticated & strictly tenant-scoped)
 export async function POST(request: Request) {
-  let companyId = "";
-  try {
-    companyId = await getCompanyIdFromRequest(request);
-  } catch {
-    const { searchParams } = new URL(request.url);
-    companyId = searchParams.get("companyId") || request.headers.get("x-company-id") || "00000000-0000-0000-0000-000000000000";
-  }
+  const auth = await requireAdminApiContext(request, undefined, "employees_create");
+  if (!auth.ok) return auth.response;
+  const companyId = auth.companyId;
 
   try {
     const body = await request.json();
@@ -238,15 +224,11 @@ export async function POST(request: Request) {
   }
 }
 
-// PUT: Update an existing employee
+// PUT: Update an existing employee (authenticated & strictly tenant-scoped)
 export async function PUT(request: Request) {
-  let companyId = "";
-  try {
-    companyId = await getCompanyIdFromRequest(request);
-  } catch {
-    const { searchParams } = new URL(request.url);
-    companyId = searchParams.get("companyId") || request.headers.get("x-company-id") || "00000000-0000-0000-0000-000000000000";
-  }
+  const auth = await requireAdminApiContext(request, undefined, "employees_update");
+  if (!auth.ok) return auth.response;
+  const companyId = auth.companyId;
 
   try {
     const body = await request.json();
@@ -388,15 +370,11 @@ export async function PUT(request: Request) {
   }
 }
 
-// DELETE: Remove an employee
+// DELETE: Remove an employee (authenticated & strictly tenant-scoped)
 export async function DELETE(request: Request) {
-  let companyId = "";
-  try {
-    companyId = await getCompanyIdFromRequest(request);
-  } catch {
-    const { searchParams } = new URL(request.url);
-    companyId = searchParams.get("companyId") || request.headers.get("x-company-id") || "00000000-0000-0000-0000-000000000000";
-  }
+  const auth = await requireAdminApiContext(request, undefined, "employees_delete");
+  if (!auth.ok) return auth.response;
+  const companyId = auth.companyId;
 
   try {
     const { searchParams } = new URL(request.url);

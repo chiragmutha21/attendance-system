@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getCompanyIdFromRequest } from "@/lib/tenant";
+import { requireAdminApiContext } from "@/lib/authSession";
 import { getLocalFestivals, saveLocalFestivals } from "@/lib/localFestivals";
 
 const isUuid = (val: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
@@ -8,7 +8,9 @@ const isUuid = (val: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 // GET: Fetch all observed festivals for the active company
 export async function GET(request: Request) {
   try {
-    const companyId = await getCompanyIdFromRequest(request);
+    const auth = await requireAdminApiContext(request, undefined, "festivals_read");
+    if (!auth.ok) return auth.response;
+    const companyId = auth.companyId;
 
     // 1. Fetch from DB if valid UUID
     let dbFestivals: any[] = [];
@@ -55,7 +57,9 @@ export async function GET(request: Request) {
 // POST: Save/update the list of observed festivals for the active company
 export async function POST(request: Request) {
   try {
-    const companyId = await getCompanyIdFromRequest(request);
+    const auth = await requireAdminApiContext(request, undefined, "festivals_update");
+    if (!auth.ok) return auth.response;
+    const companyId = auth.companyId;
     const body = await request.json();
     const { festivals } = body;
 
